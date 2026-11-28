@@ -14,7 +14,7 @@ Gebaut mit Electron, ohne Frontend-Framework und ohne Laufzeit-Abhängigkeiten.
 - MediathekViewWeb-Beiträge suchen, herunterladen und direkt als Film in eine Reihe übernehmen
 - Eigene Schlagwörter, Watchlist, Bewertung (Sterne) und formatierte Markdown-Notizen pro Film
 - Am Ende eines Films den nächsten verfügbaren Film der Reihe vorschlagen und auf Wunsch starten
-- Reihen direkt in der App anlegen und bearbeiten, mehrere Videodateien auf einmal hinzufügen
+- Reihen direkt in der App anlegen, bearbeiten und löschen, mehrere Videodateien auf einmal hinzufügen
 - Reihen teilen: Export und Import als JSON, ohne Filmdateien und ohne lokale Pfade
 - Ordner überwachen: neue Dateien im Medienordner werden vorgeschlagen
 - Filmdaten von TMDB nachladen (optional)
@@ -79,8 +79,8 @@ Der Windows-Build ist experimentell und nicht vollständig plattformangepasst. I
 Wenn ein Versions-Tag im Format `v*` gepusht wird, baut GitHub Actions die Linux-AppImage- und Windows-NSIS-Version und hängt beide Dateien automatisch an ein GitHub-Release an:
 
 ```bash
-git tag -a v0.4.1 -m "Release v0.4.1"
-git push origin v0.4.1
+git tag -a vX.Y.Z -m "Release vX.Y.Z"
+git push origin vX.Y.Z
 ```
 
 Der Workflow muss bereits im Commit des Tags enthalten sein. Der Build- und Veröffentlichungsstatus ist im Tab „Actions“ des GitHub-Repositories sichtbar.
@@ -112,6 +112,7 @@ build/icon.png     App-Icon
 `<userData>` ist unter Linux in der Regel `~/.config/filmothek`.
 
 Hinweis: Fortschritt, Bewertungen, Schlagwörter, Watchlist und Notizen liegen nur im `localStorage` und sind nicht Teil der Reihendateien. Ein Export dafür ist noch nicht eingebaut.
+Mitgelieferte Beispielreihen können gelöscht werden; die App speichert ihre Ausblendung in `config.json`. Eigene Reihen werden beim Löschen aus dem Benutzer-Reihenordner entfernt.
 
 ## Reihen-Format
 
@@ -146,7 +147,7 @@ Eine Reihe ist eine JSON-Datei. Dateipfade sind relativ zum Medienordner. Eine V
 }
 ```
 
-Dateien werden auch gefunden, wenn nur die Endung abweicht (`phoenix.mkv` oder `phoenix.mp4`). Fehlt ein Plakat, sucht die App ein Bild mit gleichem Namen neben dem Video (`.jpg`, `.jpeg`, `.png`, `.webp`).
+Dateien werden auch gefunden, wenn nur die Endung abweicht (`film.mkv` oder `film.mp4`). Fehlt ein Plakat, sucht die App ein Bild mit gleichem Namen neben dem Video (`.jpg`, `.jpeg`, `.png`, `.webp`).
 
 ## Optionale Erweiterungen
 

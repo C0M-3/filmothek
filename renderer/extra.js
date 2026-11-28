@@ -33,7 +33,7 @@ function draw() {
   <div class="pickrow"><label class="fld color"><span>Farbe</span><input type="color" data-k="farbe" value="${esc(S.farbe)}"></label><button type="button" class="btn sm" data-do="cover">${ic('img')}Titelbild</button><code>${esc(S.cover || 'optional')}</code></div>
   <div class="fh"><h4>Filme <small>${S.films.length}</small></h4><div><button type="button" class="btn sm pri" data-do="add">${ic('plus')}Videodateien hinzufügen</button> <button type="button" class="btn sm" data-do="blank">Leerer Eintrag</button></div></div>
   ${filmRows || '<p class="empty">Noch keine Filme. Wähle mehrere Videodateien auf einmal, Titel werden aus den Dateinamen erzeugt.</p>'}</div>
-  <div class="ef">${S.eigen ? `<button type="button" class="btn danger" data-do="del">${ic('trash')}${confirmDel ? 'Wirklich löschen' : 'Reihe löschen'}</button>` : '<span></span>'}<div><button type="button" class="btn" data-do="close">Abbrechen</button> <button type="button" class="btn pri" data-do="save">Reihe speichern</button></div></div></form>`;
+  <div class="ef">${S.id ? `<button type="button" class="btn danger" data-do="del">${ic('trash')}${confirmDel ? 'Wirklich löschen' : 'Reihe löschen'}</button>` : '<span></span>'}<div><button type="button" class="btn" data-do="close">Abbrechen</button> <button type="button" class="btn pri" data-do="save">Reihe speichern</button></div></div></form>`;
 }
 ed.addEventListener('input', (e) => {
   const k = e.target.dataset.k; if (!k) return; const i = e.target.dataset.i;
@@ -70,7 +70,12 @@ ed.addEventListener('click', async (e) => {
     if (r.error) { toast(r.error === 'key' ? 'Trage zuerst deinen TMDB-Schlüssel in den Einstellungen ein.' : r.error === 'none' ? 'Kein Treffer gefunden.' : 'Keine Verbindung zu TMDB.'); b.disabled = false; return; }
     Object.assign(f, { jahr: r.jahr || f.jahr, beschreibung: r.beschreibung || f.beschreibung, besetzung: r.besetzung || f.besetzung, poster: r.poster || f.poster }); draw(); toast('Infos übernommen.');
   }
-  else if (d === 'del') { if (!confirmDel) { confirmDel = true; draw(); return; } await api.deleteSeries(S.id); await __fm.reload(); ed.close(); __nav('list'); toast('Reihe gelöscht.'); }
+  else if (d === 'del') {
+    if (!confirmDel) { confirmDel = true; draw(); return; }
+    try { await api.deleteSeries(S.id); }
+    catch (error) { toast(`Reihe konnte nicht gelöscht werden: ${error.message || error}`); return; }
+    await __fm.reload(); ed.close(); __nav('list'); toast('Reihe gelöscht.');
+  }
 });
 ed.addEventListener('click', (e) => { if (e.target === ed) ed.close(); });
 document.addEventListener('mousedown', (e) => { if (e.target.closest('[data-note-command]')) e.preventDefault(); });

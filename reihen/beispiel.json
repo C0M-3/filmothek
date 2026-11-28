@@ -1,0 +1,47 @@
+{
+  "id": "beispiel",
+  "reihenfolge": 1,
+  "titel": "Meine erste Reihe",
+  "untertitel": "Deine persönliche Filmsammlung",
+  "beschreibung": "Bearbeite diese Beispieldaten oder lösche die Reihe und lege eine eigene an.",
+  "farbe": "#46627f",
+  "modus": "dust",
+  "cover": null,
+  "gruppen": [
+    {
+      "titel": "Filme",
+      "filme": [
+        {
+          "id": "film-1",
+          "titel": "Beispielfilm 1",
+          "jahr": "",
+          "besetzung": "",
+          "beschreibung": "Ersetze diesen Eintrag durch einen eigenen Film.",
+          "datei": "beispiel/film-1.mkv",
+          "farbe": "#9a4030",
+          "modus": "ember"
+        },
+        {
+          "id": "film-2",
+          "titel": "Beispielfilm 2",
+          "jahr": "",
+          "besetzung": "",
+          "beschreibung": "Ersetze diesen Eintrag durch einen eigenen Film.",
+          "datei": "beispiel/film-2.mkv",
+          "farbe": "#2f7a80",
+          "modus": "fog"
+        },
+        {
+          "id": "film-3",
+          "titel": "Beispielfilm 3",
+          "jahr": "",
+          "besetzung": "",
+          "beschreibung": "Ersetze diesen Eintrag durch einen eigenen Film.",
+          "datei": "beispiel/film-3.mkv",
+          "farbe": "#3f68a0",
+          "modus": "ripple"
+        }
+      ]
+    }
+  ]
+}

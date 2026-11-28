@@ -18,7 +18,7 @@ function loadCfg() {
 }
 function saveCfg() { fs.mkdirSync(path.dirname(cfgFile()), { recursive: true }); fs.writeFileSync(cfgFile(), JSON.stringify(cfg, null, 2)); }
 
-// Datei finden: exakter Pfad, sonst gleicher Name mit anderer Videoendung (phoenix.mkv ↔ phoenix.mp4)
+// Datei finden: exakter Pfad, sonst gleicher Name mit anderer Videoendung (film.mkv ↔ film.mp4)
 function findFile(rel) {
   if (!rel) return null;
   const p = path.resolve(cfg.mediaRoot, rel);
@@ -49,12 +49,19 @@ function findSubtitle(file) {
 
 function loadLib() {
   const byId = new Map();
-  for (const dir of [path.join(__dirname, 'reihen'), userSeriesDir()]) {
+  const hidden = new Set((Array.isArray(cfg.hiddenSeries) ? cfg.hiddenSeries : []).map(safeId));
+  const dirs = [[path.join(__dirname, 'reihen'), true], [userSeriesDir(), false]];
+  for (const [dir, bundled] of dirs) {
     let files = [];
     try { files = fs.readdirSync(dir); } catch { continue; }
     for (const f of files) {
       if (!f.endsWith('.json') || f.startsWith('_')) continue;
-      try { const s = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); if (s.id) s.eigen = dir === userSeriesDir(); byId.set(s.id, s); }
+      try {
+        const s = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
+        if (!s.id || (bundled && hidden.has(safeId(s.id)))) continue;
+        s.eigen = !bundled;
+        byId.set(s.id, s);
+      }
       catch (e) { console.error('Reihe unlesbar:', f, e.message); }
     }
   }
@@ -87,8 +94,8 @@ function createWindow() {
 function shotHook() {
   const base = process.env.FILMOTHEK_SHOT, wait = (ms) => new Promise((r) => setTimeout(r, ms));
   win.webContents.on('did-finish-load', async () => {
-    const shots = [['home', ''], ['series', "__nav('series','petzold')"], ['film', "__nav('film','petzold','phoenix')"],
-      ['all', "__nav('all')"], ['mediathek', "__nav('mediathek')"], ['player', "__play('petzold','phoenix')"]];
+    const shots = [['home', ''], ['series', "__nav('series','beispiel')"], ['film', "__nav('film','beispiel','film-1')"],
+      ['all', "__nav('all')"], ['mediathek', "__nav('mediathek')"], ['player', "__play('beispiel','film-1')"]];
     for (const [n, js] of shots) {
       if (js) await win.webContents.executeJavaScript(js);
       await wait(1800);
@@ -100,7 +107,22 @@ function shotHook() {
 
 const safeId = (id) => String(id).toLowerCase().replace(/[^a-z0-9-]/g, '-').slice(0, 60) || 'reihe';
 ipcMain.handle('saveSeries', (_, s) => { fs.mkdirSync(userSeriesDir(), { recursive: true }); s.id = safeId(s.id); fs.writeFileSync(path.join(userSeriesDir(), s.id + '.json'), JSON.stringify(s, null, 2)); return s.id; });
-ipcMain.handle('deleteSeries', (_, id) => { try { fs.unlinkSync(path.join(userSeriesDir(), safeId(id) + '.json')); } catch {} return true; });
+ipcMain.handle('deleteSeries', (_, id) => {
+  const seriesId = safeId(id);
+  const userFile = path.join(userSeriesDir(), seriesId + '.json');
+  const bundledFile = path.join(__dirname, 'reihen', seriesId + '.json');
+  const hasUserFile = fs.existsSync(userFile), hasBundledFile = fs.existsSync(bundledFile);
+  if (!hasUserFile && !hasBundledFile) throw new Error('Reihe nicht gefunden.');
+  if (hasBundledFile) {
+    const hidden = new Set((Array.isArray(cfg.hiddenSeries) ? cfg.hiddenSeries : []).map(safeId));
+    hidden.add(seriesId);
+    const previous = cfg.hiddenSeries;
+    cfg.hiddenSeries = [...hidden];
+    try { saveCfg(); } catch (error) { cfg.hiddenSeries = previous; throw error; }
+  }
+  if (hasUserFile) fs.unlinkSync(userFile);
+  return true;
+});
 ipcMain.handle('pickFiles', async (_, kind) => {
   const vid = kind === 'video';
   const r = await dialog.showOpenDialog(win, { title: vid ? 'Videodateien wählen' : 'Bild wählen', defaultPath: cfg.mediaRoot, properties: vid ? ['openFile', 'multiSelections'] : ['openFile'],
