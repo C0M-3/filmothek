@@ -13,6 +13,7 @@
     <button data-act="home" data-n="home">Start</button>
     <button data-act="list" data-n="list">Reihen</button>
     <button data-act="all" data-n="all">Alle Filme</button>
+    <button data-act="watchlist" data-n="watchlist">Watchlist</button>
   </nav>
   <label class="search" style="margin-left:auto"><span data-i="search"></span><input id="q" type="search" placeholder="Filme und Reihen suchen" autocomplete="off"><kbd>/</kbd></label>
   <button class="btn pri sm" data-act="new" data-i="plus">Neue Reihe</button>
@@ -21,6 +22,11 @@
 <main id="view"></main>
 <div id="player" hidden>
   <video id="vid"></video>
+  <section id="nextup" hidden role="dialog" aria-modal="true" aria-labelledby="nextup-title">
+    <div class="nextup-card"><span>Nächster Film der Reihe</span><h2 id="nextup-title"></h2><p id="nextup-series"></p>
+      <div class="acts"><button class="btn pri" id="nextup-play" data-play="">Film starten</button><button class="btn" data-act="closeplayer">Fertig</button></div>
+    </div>
+  </section>
   <div id="ptop"><button class="icon dark" id="pb" data-i="back" aria-label="Schließen" title="Schließen (Esc)"></button><span id="ptitle"></span></div>
   <div id="pui">
     <button class="icon dark" id="pp" aria-label="Wiedergabe" title="Leertaste"></button>

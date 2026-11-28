@@ -147,6 +147,16 @@ async function ignoreNew(i) {
 const fmt = (s) => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
 const all = () => LIB.flatMap((s) => (s.gruppen || []).flatMap((g) => (g.filme || []).map((f) => ({ f, s }))));
 const get = (sid, fid) => all().find((x) => x.s.id === sid && x.f.id === fid);
+const filmKey = (sid, fid) => `${sid}/${fid}`;
+const filmTags = (s, f) => (meta[filmKey(s.id, f.id)] || {}).tags || [];
+const parseTags = (value) => {
+  const seen = new Set();
+  return String(value || '').split(',').map((tag) => tag.trim()).filter((tag) => {
+    const key = tag.toLocaleLowerCase();
+    if (!tag || seen.has(key)) return false;
+    seen.add(key); return true;
+  });
+};
 const resumable = (f) => { const p = prog[f.id]; return f.vorhanden && p && p.d && p.t > 10 && p.t < p.d * .95 ? p : null; };
 
 /* ---------- Bausteine ---------- */
@@ -168,8 +178,8 @@ const gsect = (title, items, n) => `<h2>${esc(title)}${n != null ? `<small>${n}<
 /* ---------- Ansichten ---------- */
 const stars = (r) => [1, 2, 3, 4, 5].map((n) => `<button class="star${n <= r ? ' on' : ''}" data-star="${n}" aria-label="${n} ${n === 1 ? 'Stern' : 'Sterne'}">${ic('star')}</button>`).join('');
 const mine = (sid, fid) => {
-  const m = meta[sid + '/' + fid] || {}, formatted = renderMarkdown(m.n);
-  return `<div class="mine" data-mk="${esc(sid)}/${esc(fid)}"><div class="stars" role="group" aria-label="Deine Bewertung">${stars(m.r || 0)}</div><div class="note-box"><div class="note-toolbar" role="toolbar" aria-label="Notizen formatieren"><button type="button" data-note-command="bold" aria-label="Fett" title="Fett (Strg+B)"><b>B</b></button><button type="button" data-note-command="italic" aria-label="Kursiv" title="Kursiv (Strg+I)"><i>I</i></button><button type="button" data-note-command="heading" aria-label="Überschrift" title="Überschrift">H</button><button type="button" data-note-command="list" aria-label="Liste" title="Liste">• Liste</button><button type="button" data-note-command="quote" aria-label="Zitat" title="Zitat">❞</button><button type="button" data-note-command="code" aria-label="Code" title="Code">&lt;/&gt;</button></div><div id="note" class="note-edit" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Deine Notizen in Markdown" data-placeholder="Gedanken, Szenen, Zitate">${formatted}</div></div><small class="note-help">Deine Notizen</small></div>`;
+  const m = meta[filmKey(sid, fid)] || {}, formatted = renderMarkdown(m.n);
+  return `<div class="mine" data-mk="${esc(sid)}/${esc(fid)}"><div class="stars" role="group" aria-label="Deine Bewertung">${stars(m.r || 0)}</div><label class="fld"><span>Schlagwörter (durch Komma trennen)</span><input id="film-tags" maxlength="500" value="${esc((m.tags || []).join(', '))}" placeholder="z. B. Drama, Lieblingsfilm"></label><div class="fld"><span>Deine Notizen</span><div class="note-box"><div class="note-toolbar" role="toolbar" aria-label="Notizen formatieren"><button type="button" data-note-command="bold" aria-label="Fett" title="Fett (Strg+B)"><b>B</b></button><button type="button" data-note-command="italic" aria-label="Kursiv" title="Kursiv (Strg+I)"><i>I</i></button><button type="button" data-note-command="heading" aria-label="Überschrift" title="Überschrift">H</button><button type="button" data-note-command="list" aria-label="Liste" title="Liste">• Liste</button><button type="button" data-note-command="quote" aria-label="Zitat" title="Zitat">❞</button><button type="button" data-note-command="code" aria-label="Code" title="Code">&lt;/&gt;</button></div><div id="note" class="note-edit" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Deine Notizen in Markdown" data-placeholder="Gedanken, Szenen, Zitate">${formatted}</div></div></div></div>`;
 };
 const newBar = () => NEW.map((g, i) => `<div class="bar"><span><b>${g.files.length} neue ${g.files.length === 1 ? 'Datei' : 'Dateien'}</b> in ${g.dir ? '„' + esc(g.dir) + '“' : 'deinem Medienordner'} gefunden</span><span><button class="btn sm pri" data-newgrp="${i}">Hinzufügen</button> <button class="btn sm ghost" data-ign="${i}">Ignorieren</button></span></div>`).join('');
 const heroFilm = (f, s) => {
@@ -191,23 +201,29 @@ const vSeries = (id) => {
 };
 const vFilm = (sid, fid) => {
   const r = get(sid, fid); if (!r) return vHome(); const { f, s } = r, p = resumable(f), k = `${esc(sid)}|${esc(fid)}`;
+  const tags = filmTags(s, f), watchlisted = !!(meta[filmKey(sid, fid)] || {}).watchlist;
   const facts = [['Jahr', f.jahr], ['Besetzung', f.besetzung], ['Reihe', s.titel]].filter((x) => x[1]).map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('');
   return `<div class="detail" style="--c:${f.farbe || s.farbe}">${poster(f.titel, f.posterUrl)}
   <div><button class="crumb" data-series="${esc(sid)}">${ic('back').replace('<svg', '<svg style="width:14px;height:14px;vertical-align:-2px"')} ${esc(s.titel)}</button>
-  <h1>${esc(f.titel)}</h1><dl>${facts}</dl><p class="desc">${esc(f.beschreibung || '')}</p>
+  <h1>${esc(f.titel)}</h1><dl>${facts}</dl><p class="desc">${esc(f.beschreibung || '')}</p>${tags.length ? `<div class="tag-list" aria-label="Schlagwörter">${tags.map((tag) => `<span class="tag">${esc(tag)}</span>`).join('')}</div>` : ''}
   <div class="acts">${!f.vorhanden ? `<button class="btn pri" disabled>${ic('play')}Abspielen</button>` : p
     ? `<button class="btn pri" data-play="${k}|resume">${ic('play')}Fortsetzen bei ${fmt(p.t)}</button><button class="btn" data-play="${k}|start">${ic('replay')}Von vorn</button>`
     : `<button class="btn pri" data-play="${k}|start">${ic('play')}Abspielen</button>`}${f.vorhanden && f.untertitelVorhanden
       ? `<div class="subtitle-actions"><span class="subtitle-available">${ic('cc')}Untertitel verfügbar</span>${HAS_WHISPER ? `<details class="subtitle-menu"><summary class="subtitle-chevron" aria-label="Untertitel neu erzeugen" title="Untertiteloptionen">${ic('chevron')}</summary><div class="subtitle-menu-content"><button class="btn" data-act="gensubs" data-k="${k}">${ic('replay')}Untertitel neu erzeugen</button></div></details>` : ''}</div>`
-      : f.vorhanden && HAS_WHISPER ? `<button class="btn" data-act="gensubs" data-k="${k}">${ic('cc')}Untertitel erzeugen</button>` : ''}</div>${mine(sid, fid)}
+      : f.vorhanden && HAS_WHISPER ? `<button class="btn" data-act="gensubs" data-k="${k}">${ic('cc')}Untertitel erzeugen</button>` : ''}<button class="btn${watchlisted ? ' watchlisted' : ''}" data-act="watchlist" data-k="${k}" aria-pressed="${watchlisted}">${ic(watchlisted ? 'x' : 'plus')}${watchlisted ? 'Von Watchlist entfernen' : 'Zur Watchlist'}</button></div>${mine(sid, fid)}
   ${f.vorhanden ? '' : `<p class="warn">Die Datei fehlt. Erwartet wird <code>${esc(f.erwartet)}</code>. Lege den Film dort ab oder wähle in den Einstellungen einen anderen Medienordner.</p>`}</div></div>`;
+};
+const vWatchlist = () => {
+  const films = all().filter(({ s, f }) => (meta[filmKey(s.id, f.id)] || {}).watchlist);
+  return `<header class="head"><h1>Watchlist</h1><p class="sub">${films.length} ${films.length === 1 ? 'Film vorgemerkt' : 'Filme vorgemerkt'}</p></header>` +
+    (films.length ? `<div class="grid">${films.map(({ f, s }) => card(f, s)).join('')}</div>` : '<p class="empty">Noch keine Filme vorgemerkt. Füge Filme auf ihrer Filmseite zur Watchlist hinzu.</p>');
 };
 const vAll = () => `<header class="head"><h1>Alle Filme</h1></header>` + (LIB.map((s) => {
   const fs = all().filter((x) => x.s === s); return sect(s.titel, fs.map(({ f }) => card(f, s)).join(''), fs.length);
 }).join('') || '<p class="empty">Noch keine Filme.</p>');
 const vSearch = (q) => {
   const t = q.toLowerCase().trim();
-  const fs = all().filter(({ f, s }) => [f.titel, f.jahr, f.besetzung, f.beschreibung, s.titel].join(' ').toLowerCase().includes(t));
+  const fs = all().filter(({ f, s }) => [f.titel, f.jahr, f.besetzung, f.beschreibung, s.titel, filmTags(s, f).join(' ')].join(' ').toLowerCase().includes(t));
   const ss = LIB.filter((s) => (s.titel + ' ' + (s.untertitel || '')).toLowerCase().includes(t));
   return `<header class="head"><h1>Suche</h1><p class="sub">${fs.length + ss.length} Treffer für „${esc(q)}“</p></header>` +
     (ss.length ? gsect('Reihen', ss.map(seriesCard).join('')) : '') + (fs.length ? gsect('Filme', fs.map(({ f, s }) => card(f, s)).join('')) : '') +
@@ -215,7 +231,7 @@ const vSearch = (q) => {
 };
 function render() {
   const v = cur.v;
-  const body = v === 'series' ? vSeries(cur.a) : v === 'film' ? vFilm(cur.a, cur.b) : v === 'all' ? vAll() : v === 'list' ? vList() : v === 'search' ? vSearch(cur.a) : vHome();
+  const body = v === 'series' ? vSeries(cur.a) : v === 'film' ? vFilm(cur.a, cur.b) : v === 'all' ? vAll() : v === 'list' ? vList() : v === 'watchlist' ? vWatchlist() : v === 'search' ? vSearch(cur.a) : vHome();
   const hi = body.indexOf('<!--/hero-->'), hero = hi < 0 ? '' : body.slice(0, hi), rest = hi < 0 ? body : body.slice(hi + 12);
   $('#view').innerHTML = hero + `<div class="pad body">${rest}</div>`;
   $('#view').scrollTop = 0;
@@ -244,7 +260,7 @@ async function loadSubs(f) {
   subUrl = URL.createObjectURL(new Blob([v], { type: 'text/vtt' }));
   const t = document.createElement('track'); t.kind = 'subtitles'; t.label = 'Untertitel'; t.src = subUrl; vid.appendChild(t); t.track.mode = 'hidden'; $('#pcc').hidden = false;
 }
-const vid = $('#vid'), pl = $('#player'); let playing = null, lastSave = 0, hideT;
+const vid = $('#vid'), pl = $('#player'); let playing = null, playingSeries = null, lastSave = 0, hideT;
 const setPP = () => { $('#pp').innerHTML = ic(vid.paused ? 'play' : 'pause'); };
 function save() {
   if (!playing || !vid.duration) return;
@@ -258,16 +274,24 @@ async function external(f) {
 async function playFilm(sid, fid, how) {
   const r = get(sid, fid); if (!r || !r.f.vorhanden) return; const f = r.f;
   const ext = (f.pfad.split('.').pop() || '').toLowerCase();
-  if (!['mp4', 'm4v', 'webm', 'ogv'].includes(ext) || CFG.player === 'extern') { external(f); return; }
-  playing = f; pl.hidden = false; $('#ptitle').textContent = f.titel; vid.src = f.url;
+  if (!['mp4', 'm4v', 'webm', 'ogv'].includes(ext) || CFG.player === 'extern') {
+    if (!pl.hidden) closePlayer(true);
+    external(f); return;
+  }
+  playing = f; playingSeries = r.s; $('#nextup').hidden = true; pl.hidden = false; $('#ptitle').textContent = f.titel; vid.src = f.url;
   const p = prog[f.id];
   vid.onloadedmetadata = () => { if (how === 'resume' && p) vid.currentTime = p.t; vid.play(); };
   vid.onerror = () => { closePlayer(true); external(f); };
   loadSubs(f); await api.fullscreen(true); showUi();
 }
 function closePlayer(silent) {
-  tv.removeAttribute('src'); $('#thumb').hidden = true; save(); vid.pause(); vid.removeAttribute('src'); vid.load(); pl.hidden = true; playing = null; api.fullscreen(false);
+  tv.removeAttribute('src'); $('#thumb').hidden = true; $('#nextup').hidden = true; save(); vid.pause(); vid.removeAttribute('src'); vid.load(); pl.hidden = true; playing = null; playingSeries = null; api.fullscreen(false);
   if (!silent) render();
+}
+function nextInSeries(f) {
+  const films = (playingSeries?.gruppen || []).flatMap((g) => g.filme || []);
+  const index = films.findIndex((item) => item.id === f.id);
+  return index < 0 ? null : films.slice(index + 1).find((item) => item.vorhanden) || null;
 }
 function showUi() { pl.classList.remove('idle'); clearTimeout(hideT); hideT = setTimeout(() => { if (!vid.paused) pl.classList.add('idle'); }, 2800); }
 const toggle = () => (vid.paused ? vid.play() : vid.pause());
@@ -278,7 +302,19 @@ vid.addEventListener('timeupdate', () => {
   $('#tm').textContent = fmt(vid.currentTime) + ' / ' + fmt(vid.duration);
   if (Date.now() - lastSave > 5000) { lastSave = Date.now(); save(); }
 });
-vid.addEventListener('ended', () => { if (playing) { prog[playing.id] && delete prog[playing.id]; saveProg(); } closePlayer(); });
+vid.addEventListener('ended', () => {
+  if (!playing) return;
+  const next = nextInSeries(playing);
+  delete prog[playing.id]; saveProg();
+  if (!next) { closePlayer(); return; }
+  $('#nextup-title').textContent = next.titel;
+  $('#nextup-series').textContent = `Weiter in „${playingSeries.titel}“`;
+  const button = $('#nextup-play');
+  button.dataset.play = `${playingSeries.id}|${next.id}|start`;
+  button.textContent = `${next.titel} ansehen`;
+  $('#nextup').hidden = false;
+  button.focus();
+});
 vid.addEventListener('click', toggle);
 vid.addEventListener('play', () => { setPP(); showUi(); }); vid.addEventListener('pause', () => { setPP(); showUi(); });
 $('#pp').onclick = toggle; $('#pb').onclick = () => closePlayer(); $('#pf').onclick = () => api.fullscreen();
@@ -320,7 +356,13 @@ document.addEventListener('click', (e) => {
   else if (b.dataset.film) { const [s, f] = b.dataset.film.split('|'); nav('film', s, f); }
   else if (b.dataset.play) { const [s, f, how] = b.dataset.play.split('|'); playFilm(s, f, how); }
   else if (b.dataset.act === 'home') home();
-  else if (b.dataset.act === 'list' || b.dataset.act === 'all') { stack = []; cur = { v: b.dataset.act }; render(); }
+  else if (b.dataset.act === 'watchlist' && b.dataset.k) {
+    const [sid, fid] = b.dataset.k.split('|'), key = filmKey(sid, fid), entry = meta[key] || {};
+    entry.watchlist = !entry.watchlist; meta[key] = entry; saveMeta(); render();
+    toast(entry.watchlist ? 'Zur Watchlist hinzugefügt.' : 'Von der Watchlist entfernt.');
+  }
+  else if (b.dataset.act === 'list' || b.dataset.act === 'all' || b.dataset.act === 'watchlist') { stack = []; cur = { v: b.dataset.act }; render(); }
+  else if (b.dataset.act === 'closeplayer') closePlayer();
   else if (b.dataset.act === 'settings') panel();
 });
 $('#panel').addEventListener('click', (e) => { if (e.target === $('#panel')) $('#panel').close(); });
@@ -365,7 +407,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 /* ---------- Start ---------- */
-window.__fm = { lib: () => LIB, reload: async () => { LIB = await api.lib(); await checkNew(); render(); }, meta: () => meta, saveMeta, groups: () => NEW, ignore: ignoreNew, renderMarkdown, noteToMarkdown };
+window.__fm = { lib: () => LIB, reload: async () => { LIB = await api.lib(); await checkNew(); render(); }, meta: () => meta, saveMeta, groups: () => NEW, ignore: ignoreNew, renderMarkdown, noteToMarkdown, parseTags };
 const poll = async () => { if (await checkNew() && cur.v === 'home' && !document.querySelector('dialog[open]') && pl.hidden) render(); };
 setInterval(poll, 20000); addEventListener('focus', poll);
 window.__nav = (v, a, b) => { cur = { v: v === 'series' && !a ? 'list' : v, a, b }; render(); };

@@ -7,11 +7,12 @@ Gebaut mit Electron, ohne Frontend-Framework und ohne Laufzeit-Abhängigkeiten.
 ## Funktionen
 
 - Reihen und Filme in horizontalen Reihen, Banner mit dem zuletzt angesehenen Film
-- Suche über Titel, Jahr, Besetzung und Reihen (Taste `/`)
+- Suche über Titel, Jahr, Besetzung, Reihen und eigene Schlagwörter (Taste `/`)
 - Eingebauter Player für MP4, M4V, WebM und OGV, andere Formate öffnen in mpv, VLC, Celluloid, Totem oder per `xdg-open`
 - Fortschritt merken, „Weiter ansehen“, Vorschaubild beim Fahren über die Zeitleiste
 - Untertitel: `.srt` und `.vtt` neben dem Film werden automatisch geladen (Taste `C`)
-- Eigene Bewertung (Sterne) und formatierte Markdown-Notizen pro Film
+- Eigene Schlagwörter, Watchlist, Bewertung (Sterne) und formatierte Markdown-Notizen pro Film
+- Am Ende eines Films den nächsten verfügbaren Film der Reihe vorschlagen und auf Wunsch starten
 - Reihen direkt in der App anlegen und bearbeiten, mehrere Videodateien auf einmal hinzufügen
 - Reihen teilen: Export und Import als JSON, ohne Filmdateien und ohne lokale Pfade
 - Ordner überwachen: neue Dateien im Medienordner werden vorgeschlagen
@@ -64,11 +65,11 @@ build/icon.png     App-Icon
 | Eigene Reihen | `<userData>/reihen/*.json` (Ordner öffnen über Einstellungen) |
 | Einstellungen | `<userData>/config.json` |
 | Geladene Plakate | `<userData>/posters/` |
-| Fortschritt, Bewertungen, Notizen | `localStorage` der App |
+| Fortschritt, Bewertungen, Schlagwörter, Watchlist, Notizen | `localStorage` der App |
 
 `<userData>` ist unter Linux in der Regel `~/.config/filmothek`.
 
-Hinweis: Fortschritt, Bewertungen und Notizen liegen nur im `localStorage` und sind nicht Teil der Reihendateien. Ein Export dafür ist noch nicht eingebaut.
+Hinweis: Fortschritt, Bewertungen, Schlagwörter, Watchlist und Notizen liegen nur im `localStorage` und sind nicht Teil der Reihendateien. Ein Export dafür ist noch nicht eingebaut.
 
 ## Reihen-Format
 

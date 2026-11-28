@@ -75,6 +75,12 @@ ed.addEventListener('click', async (e) => {
 ed.addEventListener('click', (e) => { if (e.target === ed) ed.close(); });
 document.addEventListener('mousedown', (e) => { if (e.target.closest('[data-note-command]')) e.preventDefault(); });
 document.addEventListener('input', (e) => {
+  const tags = e.target.closest('#film-tags');
+  if (tags) {
+    const mine = tags.closest('.mine'), k = mine.dataset.mk, o = __fm.meta();
+    o[k] = { ...(o[k] || {}), tags: __fm.parseTags(tags.value) }; __fm.saveMeta();
+    return;
+  }
   const editor = e.target.closest('#note');
   if (!editor) return;
   const mine = editor.closest('.mine'), k = mine.dataset.mk, o = __fm.meta();

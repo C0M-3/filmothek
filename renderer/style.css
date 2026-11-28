@@ -83,6 +83,9 @@ h2 small{font:600 14px var(--ui);color:var(--dim);margin-left:10px}
 .crumb:hover{color:#fff;text-decoration:underline;text-underline-offset:3px}
 .crumb:focus-visible{outline:2px solid #fff;outline-offset:3px}
 .detail .desc{font-size:17px;line-height:1.6;color:#dcdcdc;max-width:60ch;margin:22px 0 0}
+.tag-list{display:flex;flex-wrap:wrap;gap:7px;margin-top:18px}
+.tag{padding:3px 10px;border:1px solid var(--s3);border-radius:999px;color:#ddd;background:var(--s1);font-size:13px}
+.watchlisted{color:#c7e8d0}
 dl{display:grid;grid-template-columns:90px 1fr;gap:6px 16px;margin:22px 0 0}
 dt{color:var(--dim)}dd{margin:0;font-weight:500}
 .detail .acts{margin-top:30px}
@@ -102,6 +105,12 @@ code{font:12.5px "DejaVu Sans Mono",monospace;background:var(--s2);padding:2px 6
 #player{position:fixed;inset:0;z-index:20;background:#000}
 #player.idle{cursor:none}
 #vid{width:100%;height:100%;object-fit:contain;background:#000}
+#nextup{position:absolute;inset:0;z-index:3;display:grid;place-items:center;padding:24px;background:#000b;cursor:auto}
+.nextup-card{width:min(520px,100%);padding:30px;background:var(--s1);border:1px solid var(--line);border-radius:8px;box-shadow:0 20px 70px #000b}
+.nextup-card>span{color:var(--dim);font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.08em}
+.nextup-card h2{margin-top:8px;font-size:30px}
+.nextup-card p{color:var(--dim);margin:8px 0 0}
+.nextup-card .acts{margin-top:24px}
 #ptop,#pui{position:absolute;left:0;right:0;display:flex;align-items:center;gap:12px;padding:20px 28px;transition:opacity .3s}
 #ptop{top:0;background:linear-gradient(#000c,transparent);padding-bottom:44px}
 #pui{bottom:0;background:linear-gradient(transparent,#000d);padding-top:44px}
