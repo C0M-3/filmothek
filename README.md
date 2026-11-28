@@ -16,6 +16,7 @@ Gebaut mit Electron, ohne Frontend-Framework und ohne Laufzeit-Abhängigkeiten.
 - Untertitel: `.srt` und `.vtt` neben dem Film werden automatisch geladen (Taste `C`)
 - MediathekViewWeb-Beiträge suchen, herunterladen und mit Fortschrittsanzeige direkt als Film in eine Reihe übernehmen
 - Eigene Schlagwörter, Watchlist, Bewertung (Sterne) und formatierte Markdown-Notizen pro Film
+- Alle Filme nach Verfügbarkeit, Watchlist oder Schlagwort filtern und global nach Titel, Jahr oder Reihe sortieren
 - Am Ende eines Films den nächsten verfügbaren Film der Reihe vorschlagen und auf Wunsch starten
 - Reihen direkt in der App anlegen, bearbeiten und löschen, mehrere Videodateien auf einmal hinzufügen
 - Reihen teilen: Export und Import als JSON, ohne Filmdateien und ohne lokale Pfade

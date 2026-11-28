@@ -129,6 +129,7 @@
   const ic = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${IC[n]}</svg>`;
   document.querySelectorAll('[data-i]').forEach((e) => e.insertAdjacentHTML('afterbegin', ic(e.dataset.i)));
   let LIB = [], CFG = {}, stack = [], cur = { v: 'home' }, storageReadProblem = false, storageWarningShown = false;
+  let allStatusFilter = 'all', allTagFilter = '', allSort = 'default';
   const readStoredObject = (key) => {
     try {
       const value = JSON.parse(localStorage.getItem(key) || '{}');
@@ -336,9 +337,59 @@
     ${mvResults.length ? `<div class="mv-results"><p class="mv-count">${mvTotal.toLocaleString('de-DE')} Treffer · Seite ${Math.floor(mvOffset / 30) + 1}</p>${mvResults.map(mvResult).join('')}</div>
       <div class="mv-pagination"><button class="btn" data-act="mv-page" data-offset="${Math.max(0, mvOffset - 30)}" ${mvOffset === 0 || mvLoading ? 'disabled' : ''}>Zurück</button><button class="btn" data-act="mv-page" data-offset="${mvOffset + 30}" ${mvOffset + mvResults.length >= mvTotal || mvLoading ? 'disabled' : ''}>Weitere Treffer</button></div>`
       : !mvLoading && mvQuery && !mvError ? '<p class="empty">Keine passenden Beiträge gefunden.</p>' : !mvQuery ? '<p class="empty">Gib einen Suchbegriff ein, um Beiträge zu finden.</p>' : ''}`;
-  const vAll = () => `<header class="head"><h1>Alle Filme</h1></header>` + (LIB.map((s) => {
-    const fs = all().filter((x) => x.s === s); return sect(s.titel, fs.map(({ f }) => card(f, s)).join(''), fs.length);
-  }).join('') || '<p class="empty">Noch keine Filme.</p>');
+  const vAll = () => {
+    const films = all();
+    const tags = [...new Set(films.flatMap(({ f, s }) => filmTags(s, f)))].sort((a, b) => a.localeCompare(b, 'de', { sensitivity: 'base' }));
+    if (allTagFilter && !tags.includes(allTagFilter)) allTagFilter = '';
+    const filtered = films.map((entry, index) => ({ ...entry, index })).filter(({ f, s }) => {
+      const info = meta[filmKey(s.id, f.id)] || {};
+      const matchesStatus = allStatusFilter === 'available' ? f.vorhanden
+        : allStatusFilter === 'missing' ? !f.vorhanden
+          : allStatusFilter === 'watchlist' ? !!info.watchlist : true;
+      const matchesTag = !allTagFilter || filmTags(s, f).some((tag) => tag.toLocaleLowerCase() === allTagFilter.toLocaleLowerCase());
+      return matchesStatus && matchesTag;
+    }).sort((a, b) => {
+      const compare = (left, right) => String(left || '').localeCompare(String(right || ''), 'de', { numeric: true, sensitivity: 'base' });
+      if (allSort === 'title-asc') return compare(a.f.titel, b.f.titel) || a.index - b.index;
+      if (allSort === 'title-desc') return compare(b.f.titel, a.f.titel) || a.index - b.index;
+      if (allSort === 'series') return compare(a.s.titel, b.s.titel) || compare(a.f.titel, b.f.titel) || a.index - b.index;
+      if (allSort === 'year-asc' || allSort === 'year-desc') {
+        const year = (value) => {
+          const match = String(value || '').match(/\d{4}/);
+          return match ? Number(match[0]) : null;
+        };
+        const first = year(a.f.jahr), second = year(b.f.jahr);
+        if (first === null || second === null) return first === second ? a.index - b.index : first === null ? 1 : -1;
+        return (allSort === 'year-asc' ? first - second : second - first) || a.index - b.index;
+      }
+      return a.index - b.index;
+    });
+    const statusOptions = [
+      ['all', 'Alle Status'],
+      ['available', 'Datei vorhanden'],
+      ['missing', 'Datei fehlt'],
+      ['watchlist', 'Auf der Watchlist'],
+    ];
+    const controls = `<div class="all-controls" role="group" aria-label="Filme filtern und sortieren">
+      <label class="all-control"><span>Status</span><select id="all-status">${statusOptions.map(([value, label]) => `<option value="${value}"${allStatusFilter === value ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
+      <label class="all-control"><span>Schlagwort</span><select id="all-tag"><option value="">Alle Schlagwörter</option>${tags.map((tag) => `<option value="${esc(tag)}"${allTagFilter === tag ? ' selected' : ''}>${esc(tag)}</option>`).join('')}</select></label>
+      <label class="all-control"><span>Sortieren nach</span><select id="all-sort">
+        <option value="default"${allSort === 'default' ? ' selected' : ''}>Bibliotheksreihenfolge</option>
+        <option value="title-asc"${allSort === 'title-asc' ? ' selected' : ''}>Titel (A–Z)</option>
+        <option value="title-desc"${allSort === 'title-desc' ? ' selected' : ''}>Titel (Z–A)</option>
+        <option value="year-desc"${allSort === 'year-desc' ? ' selected' : ''}>Erscheinungsjahr (neueste zuerst)</option>
+        <option value="year-asc"${allSort === 'year-asc' ? ' selected' : ''}>Erscheinungsjahr (älteste zuerst)</option>
+        <option value="series"${allSort === 'series' ? ' selected' : ''}>Reihe (A–Z)</option>
+      </select></label>
+      <button class="btn sm" data-act="all-reset" ${allStatusFilter === 'all' && !allTagFilter && allSort === 'default' ? 'disabled' : ''}>Zurücksetzen</button>
+    </div>`;
+    const results = filtered.length
+      ? `<div class="all-films-grid grid">${filtered.map(({ f, s }) => `<div class="all-film-entry">${card(f, s)}<span class="all-film-series">${esc(s.titel)}</span></div>`).join('')}</div>`
+      : films.length
+        ? '<p class="empty">Keine Filme für diese Filter. <button class="link-button" data-act="all-reset">Filter zurücksetzen</button></p>'
+        : '<p class="empty">Noch keine Filme.</p>';
+    return `<header class="head"><h1>Alle Filme</h1><p class="sub" aria-live="polite">${filtered.length} von ${films.length} Filmen</p></header>${controls}${results}`;
+  };
   const vSearch = (q) => {
     const t = q.toLowerCase().trim();
     const fs = all().filter(({ f, s }) => [f.titel, f.jahr, f.besetzung, f.beschreibung, s.titel, filmTags(s, f).join(' ')].join(' ').toLowerCase().includes(t));
@@ -613,6 +664,9 @@
     else if (b.dataset.play) { const [s, f, how] = b.dataset.play.split('|'); playFilm(s, f, how); }
     else if (b.dataset.act === 'back') back();
     else if (b.dataset.act === 'home') home();
+    else if (b.dataset.act === 'all-reset') {
+      allStatusFilter = 'all'; allTagFilter = ''; allSort = 'default'; render();
+    }
     else if (b.dataset.act === 'watchlist' && b.dataset.k) {
       const [sid, fid] = b.dataset.k.split('|'), key = filmKey(sid, fid), entry = meta[key] || {};
       entry.watchlist = !entry.watchlist; meta[key] = entry; saveMeta(); render();
@@ -624,6 +678,16 @@
     else if (b.dataset.act === 'list' || b.dataset.act === 'all' || b.dataset.act === 'watchlist' || b.dataset.act === 'mediathek') { stack = []; cur = { v: b.dataset.act }; render(); }
     else if (b.dataset.act === 'closeplayer') closePlayer();
     else if (b.dataset.act === 'settings') panel();
+  });
+  document.addEventListener('change', (e) => {
+    if (cur.v !== 'all') return;
+    const control = e.target;
+    if (control.id === 'all-status') allStatusFilter = control.value;
+    else if (control.id === 'all-tag') allTagFilter = control.value;
+    else if (control.id === 'all-sort') allSort = control.value;
+    else return;
+    render();
+    document.getElementById(control.id)?.focus();
   });
   $('#panel').addEventListener('click', (e) => { if (e.target === $('#panel')) $('#panel').close(); });
   $('#q').addEventListener('input', (e) => {
