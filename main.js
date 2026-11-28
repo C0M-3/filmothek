@@ -322,6 +322,10 @@ ipcMain.handle('downloadMediathek', async (event, { id, quality, title, seriesTi
       return { ok: false, error: 'Bitte wähle einen Speicherort innerhalb des Filmothek-Medienordners.' };
     }
     if (fs.existsSync(finalPath)) return { ok: false, error: 'Am gewählten Speicherort gibt es bereits eine Datei mit diesem Namen.' };
+    const sendProgress = (phase, received, total, percent) => {
+      if (!event.sender.isDestroyed()) event.sender.send('mediathekDownloadProgress', { phase, received, total, percent });
+    };
+    sendProgress('connecting', 0, 0, null);
     const response = await nfetch(mediaUrl, { signal: controller.signal });
     if (!response.ok) throw new Error(`Der Videoserver antwortete mit HTTP ${response.status}.`);
     if (response.url && new URL(response.url).protocol !== 'https:') throw new Error('Der Videoserver leitete auf eine unsichere HTTP-Adresse weiter.');
@@ -330,24 +334,24 @@ ipcMain.handle('downloadMediathek', async (event, { id, quality, title, seriesTi
     if (type.includes('mpegurl') || type.includes('x-mpegurl')) throw new Error('Dieser Beitrag ist ein HLS-Stream und kein direkter Videodownload.');
     const total = Number(response.headers.get('content-length')) || 0;
     tempPath = `${finalPath}.part-${crypto.randomUUID()}`;
-    let received = 0, reported = -1, reportedBytes = 0;
+    let received = 0, reported = -1, lastReportedAt = 0;
+    sendProgress('downloading', received, total, total ? 0 : null);
     const progress = new Transform({
       transform(chunk, encoding, callback) {
         received += chunk.length;
-        const percent = total ? Math.floor(received / total * 100) : null;
-        const changed = total ? percent !== reported : received - reportedBytes >= 1000000;
-        if (changed && !event.sender.isDestroyed()) {
+        const percent = total ? Math.min(99, Math.floor(received / total * 100)) : null;
+        const now = Date.now();
+        if (percent !== reported || now - lastReportedAt >= 250) {
           reported = percent;
-          reportedBytes = received;
-          event.sender.send('mediathekDownloadProgress', { received, total, percent });
+          lastReportedAt = now;
+          sendProgress('downloading', received, total, percent);
         }
         callback(null, chunk);
       },
     });
-    if (!event.sender.isDestroyed()) event.sender.send('mediathekDownloadProgress', { received: 0, total, percent: 0 });
     await pipeline(Readable.fromWeb(response.body), progress, fs.createWriteStream(tempPath, { flags: 'wx' }), { signal: controller.signal });
     if (controller.signal.aborted) return { ok: false, cancelled: true };
-    if (!event.sender.isDestroyed()) event.sender.send('mediathekDownloadProgress', { received, total: total || received, percent: 100 });
+    sendProgress('finalizing', received, total || received, 100);
     await fs.promises.link(tempPath, finalPath);
     await fs.promises.unlink(tempPath); tempPath = null;
     const added = await addMediathekFilm(record, finalPath, filmTitle, collection);

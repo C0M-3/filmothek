@@ -9,11 +9,12 @@ Gebaut mit Electron, ohne Frontend-Framework und ohne Laufzeit-Abhängigkeiten.
 - Reihen und Filme in horizontalen Reihen, Banner mit dem zuletzt angesehenen Film
 - Eigene breite Bannerbilder für Reihen und einzelne Filme, mit weichem Verlauf zum Hintergrund
 - Akzentfarbe auf Wunsch automatisch aus dem aktuellen Reihen- oder Filmbanner ableiten
+- Globale Themes: Hell, Dunkel oder Systemmodus mit mehreren Akzentfarben
 - Suche über Titel, Jahr, Besetzung, Reihen und eigene Schlagwörter (Taste `/`)
 - Eingebauter Player für MP4, M4V, WebM und OGV, andere Formate öffnen in mpv, VLC, Celluloid, Totem oder per `xdg-open`
 - Fortschritt merken, „Weiter ansehen“, Vorschaubild beim Fahren über die Zeitleiste
 - Untertitel: `.srt` und `.vtt` neben dem Film werden automatisch geladen (Taste `C`)
-- MediathekViewWeb-Beiträge suchen, herunterladen und direkt als Film in eine Reihe übernehmen
+- MediathekViewWeb-Beiträge suchen, herunterladen und mit Fortschrittsanzeige direkt als Film in eine Reihe übernehmen
 - Eigene Schlagwörter, Watchlist, Bewertung (Sterne) und formatierte Markdown-Notizen pro Film
 - Am Ende eines Films den nächsten verfügbaren Film der Reihe vorschlagen und auf Wunsch starten
 - Reihen direkt in der App anlegen, bearbeiten und löschen, mehrere Videodateien auf einmal hinzufügen
@@ -22,6 +23,8 @@ Gebaut mit Electron, ohne Frontend-Framework und ohne Laufzeit-Abhängigkeiten.
 - Filmdaten von TMDB nachladen (optional)
 - Untertitel aus der Tonspur erzeugen mit Whisper (optional)
 - Bedienung per Tastatur: Pfeile, `Enter`, `Esc`, `Backspace`, `F11`/`F` für Vollbild
+
+Unter **Einstellungen** lässt sich die Darstellung global auf Hell, Dunkel oder den Systemmodus setzen. Dazu gibt es fünf Akzentfarben. Aktivierte Bannerfarben einer Reihe haben auf deren Reihen- und Filmseiten Vorrang.
 
 ## Screenshots
 

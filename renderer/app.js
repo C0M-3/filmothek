@@ -165,11 +165,16 @@
   const poster = (title, url, extra = '') => `<div class="poster"${url ? ` style="background-image:url('${url}')"` : ''}>${url ? '' : `<b>${esc(title)}</b>`}${extra}</div>`;
   const bannerImage = (url) => url ? `<img class="hero-banner" src="${esc(url)}" alt="" aria-hidden="true">` : '';
   const bannerTheme = (s, url) => `data-banner-accent="${s.bannerAccent ? 'true' : 'false'}" data-banner-src="${esc(url || '')}" data-accent-fallback="${esc(s.farbe)}"`;
+  const applyGlobalTheme = () => {
+    document.documentElement.dataset.theme = ['system', 'dark', 'light'].includes(CFG.theme) ? CFG.theme : 'system';
+    document.documentElement.dataset.accent = ['ember', 'ocean', 'violet', 'forest', 'rose'].includes(CFG.accent) ? CFG.accent : 'ember';
+  };
   let bannerAccentRequest = 0;
   async function applyBannerAccent() {
     const request = ++bannerAccentRequest, target = $('#view [data-banner-accent="true"]');
     document.documentElement.style.removeProperty('--acc');
     document.documentElement.style.removeProperty('--accH');
+    document.documentElement.style.removeProperty('--acc-ink');
     if (!target) return;
     let color = target.dataset.accentFallback;
     if (target.dataset.bannerSrc) {
@@ -198,6 +203,9 @@
     if (request !== bannerAccentRequest || !/^#[\da-f]{6}$/i.test(color || '')) return;
     document.documentElement.style.setProperty('--acc', color);
     document.documentElement.style.setProperty('--accH', `color-mix(in srgb, ${color} 82%, white)`);
+    const channels = color.slice(1).match(/.{2}/g).map((value) => parseInt(value, 16) / 255);
+    const luminance = channels.map((value) => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4).reduce((sum, value, i) => sum + value * [.2126, .7152, .0722][i], 0);
+    document.documentElement.style.setProperty('--acc-ink', luminance > .42 ? '#15202b' : '#fff');
   }
   const card = (f, s) => {
     const p = resumable(f), pct = p ? p.t / p.d * 100 : 0;
@@ -347,6 +355,10 @@
         <label class="fld"><span>In dieser Reihe speichern</span><input id="mv-series-title" maxlength="120" required value="${esc(mvSelected.topic || mvSelected.channel || 'Mediathek')}"></label>
         <label class="fld"><span>Videoqualität</span><select id="mv-quality">${qualityNames.map(([key, name]) => `<option value="${key}"${key === 'hd' || (!mvSelected.qualities.hd && key === 'standard') ? ' selected' : ''}>${name}</option>`).join('')}</select></label>
         <p class="mv-dialog-help">Im nächsten Schritt wählst du einen Speicherort innerhalb deines Filmothek-Medienordners.</p></div>
+      <section id="mediathek-download-status" class="mv-download-status" role="status" aria-live="polite" aria-atomic="true" hidden>
+        <div class="substatus-head"><strong id="mediathek-download-text">Download wird vorbereitet …</strong><span id="mediathek-download-detail"></span><button class="btn danger sm" id="mediathek-download-cancel" type="button">Abbrechen</button></div>
+        <progress id="mediathek-download-progress" max="100"></progress>
+      </section>
       <div class="pf"><button class="btn" type="button" data-act="mv-close-dialog">Abbrechen</button><button class="btn pri" id="mv-download-submit" type="submit">Speicherort wählen</button></div></form>`;
     if (!dialog.open) dialog.showModal();
     $('#mv-film-title').focus();
@@ -365,32 +377,53 @@
     let result;
     try { result = await api.downloadMediathek({ id: mvSelected.id, quality, title, seriesTitle }); }
     catch (error) { result = { ok: false, error: error.message }; }
-    mvDownloadActive = false; status.hidden = true;
+    mvDownloadActive = false;
     if (result.ok) {
+      status.hidden = true;
       $('#mediathek-dialog').close(); mvSelected = null;
+      toast(`„${title}“ wurde heruntergeladen und zur Filmothek hinzugefügt.`, 'success');
       await __fm.reload(); __nav('film', result.seriesId, result.filmId);
-      toast('Download abgeschlossen und zur Filmothek hinzugefügt.', 'success');
     } else if (result.cancelled) {
-      toast('Download abgebrochen.');
-      $('#mv-download-submit').disabled = false;
+      status.hidden = false; status.removeAttribute('data-kind');
+      $('#mediathek-download-text').textContent = 'Download abgebrochen.';
+      $('#mediathek-download-detail').textContent = '';
+      $('#mediathek-download-progress').removeAttribute('value');
+      $('#mediathek-download-cancel').disabled = true;
+      submit.disabled = false;
       $('#mediathek-dialog [data-act="mv-close-dialog"]').disabled = false;
     } else {
-      toast(result.error || 'Download fehlgeschlagen.', 'error');
-      $('#mv-download-submit').disabled = false;
+      status.hidden = false; status.dataset.kind = 'error';
+      $('#mediathek-download-text').textContent = 'Download fehlgeschlagen.';
+      $('#mediathek-download-detail').textContent = result.error || 'Bitte versuche es erneut.';
+      $('#mediathek-download-cancel').disabled = true;
+      submit.disabled = false;
       $('#mediathek-dialog [data-act="mv-close-dialog"]').disabled = false;
     }
   }
-  api.onMediathekDownloadProgress(({ received, total, percent }) => {
+  api.onMediathekDownloadProgress(({ phase, received, total, percent }) => {
     const status = $('#mediathek-download-status'), progress = $('#mediathek-download-progress');
-    status.hidden = false; $('#mediathek-download-text').textContent = 'Film wird heruntergeladen …';
-    if (percent == null) progress.removeAttribute('value'); else progress.value = percent;
-    $('#mediathek-download-detail').textContent = `${mvSize(received) || '0 MB'}${total ? ` / ${mvSize(total)}` : ''}${percent == null ? '' : ` · ${percent}%`}`;
+    status.hidden = false; status.removeAttribute('data-kind');
+    $('#mediathek-download-text').textContent = phase === 'connecting'
+      ? 'Videoserver wird kontaktiert …'
+      : phase === 'finalizing' ? 'Download abgeschlossen – Film wird hinzugefügt …' : 'Film wird heruntergeladen …';
+    if (phase === 'finalizing') progress.value = 100;
+    else if (percent == null) progress.removeAttribute('value');
+    else progress.value = percent;
+    const bytes = mvSize(received) || '0 MB';
+    $('#mediathek-download-detail').textContent = `${bytes}${total ? ` / ${mvSize(total)}` : phase === 'downloading' ? ' geladen' : ''}${percent == null ? '' : ` · ${percent}%`}`;
   });
-  $('#mediathek-download-cancel').addEventListener('click', async (event) => {
-    event.currentTarget.disabled = true;
+  document.addEventListener('click', async (event) => {
+    const button = event.target.closest?.('#mediathek-download-cancel');
+    if (!button) return;
+    button.disabled = true;
     $('#mediathek-download-text').textContent = 'Abbruch läuft …';
     try { await api.cancelMediathekDownload(); }
-    catch (error) { toast(`Abbruch fehlgeschlagen: ${error.message}`, 'error'); }
+    catch (error) {
+      $('#mediathek-download-status').dataset.kind = 'error';
+      $('#mediathek-download-text').textContent = 'Abbruch fehlgeschlagen.';
+      $('#mediathek-download-detail').textContent = error.message;
+      button.disabled = false;
+    }
   });
   document.addEventListener('submit', (event) => {
     if (event.target.id === 'mv-search') {
@@ -487,7 +520,11 @@
   /* ---------- Einstellungen ---------- */
   function panel() {
     const pr = CFG.player || 'auto';
+    const theme = ['system', 'dark', 'light'].includes(CFG.theme) ? CFG.theme : 'system';
+    const accent = ['ember', 'ocean', 'violet', 'forest', 'rose'].includes(CFG.accent) ? CFG.accent : 'ember';
     $('#panel').innerHTML = `<div class="ph"><h3>Einstellungen</h3></div>
+  <div class="set"><div><b>Darstellung</b><p>System übernimmt den Hell- oder Dunkelmodus deines Betriebssystems.</p></div><select id="s-theme" aria-label="Globale Darstellung"><option value="system"${theme === 'system' ? ' selected' : ''}>System</option><option value="dark"${theme === 'dark' ? ' selected' : ''}>Dunkel</option><option value="light"${theme === 'light' ? ' selected' : ''}>Hell</option></select></div>
+  <div class="set"><div><b>Akzentfarbe</b><p>Bannerfarben können diese globale Farbe auf Reihen- und Filmseiten überschreiben.</p></div><select id="s-accent" aria-label="Globale Akzentfarbe"><option value="ember"${accent === 'ember' ? ' selected' : ''}>Mandarine</option><option value="ocean"${accent === 'ocean' ? ' selected' : ''}>Ozean</option><option value="violet"${accent === 'violet' ? ' selected' : ''}>Violett</option><option value="forest"${accent === 'forest' ? ' selected' : ''}>Wald</option><option value="rose"${accent === 'rose' ? ' selected' : ''}>Rosé</option></select></div>
   <div class="set"><b>Medienordner</b><button class="btn" id="s-dir">${ic('folder')}Ändern</button><p>Hier liegen deine Filme.</p><code>${esc(CFG.mediaRoot)}</code></div>
   <div class="set"><b>Wiedergabe</b><div class="seg"><button data-pl="auto" aria-pressed="${pr === 'auto'}">Eingebaut</button><button data-pl="extern" aria-pressed="${pr === 'extern'}">mpv / VLC</button></div><p>MP4 und WebM laufen im Fenster, andere Formate öffnen in mpv oder VLC.</p></div>
   <div class="set"><b>Eigene Reihen</b><button class="btn" id="s-ser">${ic('folder')}Ordner öffnen</button><p>Neue Reihen sind JSON-Dateien, Vorlage siehe <code>_vorlage.json</code>.</p></div>
@@ -497,6 +534,8 @@
   <div class="pf"><button class="btn pri" id="s-ok">Fertig</button></div>`;
     $('#s-dir').onclick = async () => { const d = await api.pickFolder(); if (d) { CFG = await api.setCfg({ mediaRoot: d }); LIB = await api.lib(); panel(); render(); } };
     $('#panel').querySelectorAll('[data-pl]').forEach((b) => (b.onclick = async () => { CFG = await api.setCfg({ player: b.dataset.pl }); panel(); }));
+    $('#s-theme').onchange = async (e) => { CFG = await api.setCfg({ theme: e.target.value }); applyGlobalTheme(); };
+    $('#s-accent').onchange = async (e) => { CFG = await api.setCfg({ accent: e.target.value }); applyGlobalTheme(); render(); };
     $('#s-ser').onclick = () => api.openUserSeries();
     $('#s-key').onchange = async (e) => { CFG = await api.setCfg({ tmdbKey: e.target.value.trim() }); };
     $('#s-ok').onclick = () => $('#panel').close();
@@ -571,5 +610,5 @@
   setInterval(poll, 20000); addEventListener('focus', poll);
   window.__nav = (v, a, b) => { cur = { v: v === 'series' && !a ? 'list' : v, a, b }; render(); };
   window.__play = (s, f) => playFilm(s, f, 'start');
-  (async () => { CFG = await api.cfg(); LIB = await api.lib(); HAS_WHISPER = await api.hasWhisper(); await checkNew(); render(); })();
+  (async () => { CFG = await api.cfg(); applyGlobalTheme(); LIB = await api.lib(); HAS_WHISPER = await api.hasWhisper(); await checkNew(); render(); })();
 })();
