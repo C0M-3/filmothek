@@ -171,8 +171,8 @@ Mit `FILMOTHEK_SHOT=/pfad/prefix npm start` speichert die App nacheinander Scree
 
 ## KI-Hinweis und Rechte
 
-Filmothek wurde größtenteils mit Unterstützung generativer KI im „Vibe-Coding“-Stil entwickelt. Der Code wurde nicht vollständig manuell auf Korrektheit, Sicherheit oder mögliche Rechte Dritter geprüft. Fehler und unbeabsichtigte Ähnlichkeiten mit fremden Werken können nicht ausgeschlossen werden. Vor produktivem Einsatz oder Weiterverbreitung sollte der Code und alle enthaltenen Inhalte eigenständig geprüft werden.
+Filmothek wurde größtenteils mit Unterstützung generativer KI im „Vibe-Coding“-Stil entwickelt. Die mitgelieferten Beispieldaten sind generisch; Filmdateien sind nicht im Repository enthalten.
 
-Dieses Projekt wird derzeit **ohne Open-Source-Lizenz** veröffentlicht. Es wird keine allgemeine Erlaubnis zur Nutzung, Vervielfältigung, Veränderung oder Weiterverbreitung des Projektcodes erteilt. Das Fehlen einer Lizenz ist kein Schutz vor möglichen Ansprüchen Dritter und ändert nichts an deren Rechten. Electron, Build-Werkzeuge, externe Dienste und sonstige Drittbestandteile unterliegen ihren jeweils eigenen Lizenzen und Nutzungsbedingungen.
+Der Projektcode wird derzeit **ohne Open-Source-Lizenz** veröffentlicht. Damit wird keine allgemeine Erlaubnis zur Nutzung, Vervielfältigung, Veränderung oder Weiterverbreitung des Codes erteilt. Drittanbieter-Abhängigkeiten und externe Dienste unterliegen ihren jeweiligen Lizenzen und Nutzungsbedingungen. Eine vollständige rechtliche Prüfung aller Bestandteile wurde nicht durchgeführt.
 
-Autor: `C0M-3`. Dieser Hinweis ist keine Rechtsberatung, Garantie oder Haftungsfreistellung.
+Autor: `C0M-3`
