@@ -2,6 +2,9 @@ const { app, BrowserWindow, ipcMain, dialog, Menu, shell, net } = require('elect
 const nfetch = (u, o) => (net && net.fetch ? net.fetch(u, o) : fetch(u, o));
 const path = require('path'), fs = require('fs'), cp = require('child_process');
 const { pathToFileURL } = require('url');
+const crypto = require('crypto');
+const { Readable, Transform } = require('stream');
+const { pipeline } = require('stream/promises');
 
 const VEXT = ['.mkv', '.mp4', '.m4v', '.avi', '.mov', '.webm', '.ogv', '.wmv', '.mpg', '.mpeg', '.ts', '.m2ts'];
 const IEXT = ['.jpg', '.jpeg', '.png', '.webp'];
@@ -85,7 +88,7 @@ function shotHook() {
   const base = process.env.FILMOTHEK_SHOT, wait = (ms) => new Promise((r) => setTimeout(r, ms));
   win.webContents.on('did-finish-load', async () => {
     const shots = [['home', ''], ['series', "__nav('series','petzold')"], ['film', "__nav('film','petzold','phoenix')"],
-      ['all', "__nav('all')"], ['player', "__play('petzold','phoenix')"]];
+      ['all', "__nav('all')"], ['mediathek', "__nav('mediathek')"], ['player', "__play('petzold','phoenix')"]];
     for (const [n, js] of shots) {
       if (js) await win.webContents.executeJavaScript(js);
       await wait(1800);
@@ -135,6 +138,211 @@ const walk = (d, depth = 0, out = []) => {
 ipcMain.handle('scan', () => {
   const known = new Set(); for (const s of loadLib()) for (const g of s.gruppen || []) for (const f of g.filme || []) if (f.pfad) known.add(f.pfad);
   return walk(cfg.mediaRoot).filter((p) => !known.has(p)).map((p) => path.relative(cfg.mediaRoot, p));
+});
+
+/* ---- MediathekViewWeb ---- */
+const mvSearches = new Map(), mvDownloads = new Map();
+const mvApiUrl = 'https://mediathekviewweb.de/api/query';
+const mediaFileName = (value) => String(value || '').normalize('NFC')
+  .replace(/[<>:"/\\|?*\x00-\x1f]/g, '-').replace(/\s+/g, ' ').replace(/[. ]+$/g, '').slice(0, 160) || 'Mediathek-Film';
+const inside = (root, target) => {
+  const relPath = path.relative(root, target);
+  return relPath !== '' && relPath !== '..' && !relPath.startsWith(`..${path.sep}`) && !path.isAbsolute(relPath);
+};
+const readUserSeries = () => {
+  const entries = [];
+  try {
+    for (const name of fs.readdirSync(userSeriesDir())) {
+      if (!name.endsWith('.json')) continue;
+      try {
+        const file = path.join(userSeriesDir(), name), series = JSON.parse(fs.readFileSync(file, 'utf8'));
+        if (series && typeof series.id === 'string' && typeof series.titel === 'string' && series.titel) entries.push({ file, series });
+      } catch (error) { console.error('Reihe unlesbar:', name, error.message); }
+    }
+  } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  return entries;
+};
+const writeSeries = async (file, series) => {
+  const temp = `${file}.${crypto.randomUUID()}.tmp`;
+  try {
+    await fs.promises.writeFile(temp, JSON.stringify(series, null, 2), { flag: 'wx' });
+    await fs.promises.rename(temp, file);
+  } catch (error) {
+    await fs.promises.rm(temp, { force: true });
+    throw error;
+  }
+};
+const existingMediathekFilm = (sourceId) => readUserSeries().flatMap(({ series }) =>
+  (series.gruppen || []).flatMap((group) => group.filme || []).map((film) => ({ series, film })))
+  .find(({ film }) => film.mvwId === sourceId);
+const addMediathekFilm = async (record, filePath, title, seriesTitle) => {
+  const userSeries = readUserSeries();
+  let entry = userSeries.find(({ series }) => series.titel.trim().toLocaleLowerCase() === seriesTitle.trim().toLocaleLowerCase());
+  if (!entry) {
+    const usedIds = new Set();
+    for (const dir of [path.join(__dirname, 'reihen'), userSeriesDir()]) {
+      try {
+        for (const name of fs.readdirSync(dir)) {
+          if (name.endsWith('.json')) {
+            usedIds.add(path.basename(name, '.json'));
+            try { usedIds.add(JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')).id); } catch {}
+          }
+        }
+      } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    }
+    const baseId = safeId(seriesTitle), id = (() => {
+      let candidate = baseId, n = 2;
+      while (usedIds.has(candidate)) candidate = `${baseId}-${n++}`;
+      return candidate;
+    })();
+    entry = {
+      file: path.join(userSeriesDir(), id + '.json'),
+      series: { id, reihenfolge: 50, titel: seriesTitle, untertitel: 'MediathekViewWeb', farbe: '#46627f', modus: 'dust', gruppen: [] },
+    };
+  }
+  const series = entry.series;
+  series.gruppen = Array.isArray(series.gruppen) ? series.gruppen : [];
+  const groupTitle = record.topic || record.channel || 'Mediathek';
+  let group = series.gruppen.find((item) => item.titel === groupTitle);
+  if (!group) series.gruppen.push((group = { titel: groupTitle, filme: [] }));
+  group.filme = Array.isArray(group.filme) ? group.filme : [];
+  if (group.filme.some((film) => film.mvwId === record.id)) throw new Error('Dieser Beitrag ist bereits in der Bibliothek eingetragen.');
+  const relativePath = path.relative(cfg.mediaRoot, filePath).split(path.sep).join('/');
+  const filmId = `mvw-${crypto.createHash('sha256').update(record.id).digest('hex').slice(0, 16)}`;
+  const description = [record.channel && `Sender: ${record.channel}`, record.description].filter(Boolean).join('\n\n');
+  group.filme.push({
+    id: filmId, mvwId: record.id, titel: title, jahr: record.timestamp ? String(new Date(record.timestamp * 1000).getFullYear()) : '',
+    beschreibung: description, datei: relativePath, farbe: series.farbe, modus: series.modus || 'dust',
+  });
+  fs.mkdirSync(userSeriesDir(), { recursive: true });
+  await writeSeries(entry.file, series);
+  return { seriesId: series.id, filmId };
+};
+ipcMain.handle('mediathekSearch', async (event, query, offset = 0) => {
+  const term = String(query || '').trim();
+  if (!term || term.length > 200) return { ok: false, error: 'Gib einen Suchbegriff mit höchstens 200 Zeichen ein.' };
+  const start = Number.isInteger(offset) ? Math.min(10000, Math.max(0, offset)) : 0;
+  try {
+    const response = await nfetch(mvApiUrl, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        queries: [{ fields: ['channel', 'topic', 'title', 'description'], query: term }],
+        sortBy: 'timestamp', sortOrder: 'desc', future: false, offset: start, size: 30,
+      }),
+    });
+    if (!response.ok) return { ok: false, error: `MediathekViewWeb antwortete mit HTTP ${response.status}.` };
+    const payload = await response.json();
+    if (payload.err) return { ok: false, error: Array.isArray(payload.err) ? payload.err.join(', ') : String(payload.err) };
+    const result = payload.result;
+    if (!result || !Array.isArray(result.results)) return { ok: false, error: 'Die Suchantwort von MediathekViewWeb hatte ein unerwartetes Format.' };
+    const cache = new Map();
+    const results = result.results.filter((item) => item && typeof item.id === 'string' && typeof item.title === 'string').map((item) => {
+      cache.set(item.id, item);
+      const downloadable = (value) => {
+        try { const url = new URL(value); return url.protocol === 'https:' && VEXT.includes(path.extname(url.pathname).toLowerCase()); }
+        catch { return false; }
+      };
+      return {
+        id: item.id, channel: String(item.channel || ''), topic: String(item.topic || ''), title: item.title,
+        description: String(item.description || ''), timestamp: Number(item.timestamp) || 0,
+        duration: Number(item.duration) || 0, size: Number(item.size) || 0,
+        qualities: {
+          hd: downloadable(item.url_video_hd),
+          standard: downloadable(item.url_video),
+          low: downloadable(item.url_video_low),
+        },
+      };
+    });
+    mvSearches.set(event.sender.id, cache);
+    return { ok: true, results, total: Number(result.queryInfo?.totalResults) || 0, offset: start, pageSize: 30 };
+  } catch (error) {
+    return { ok: false, error: `Suche fehlgeschlagen: ${error.message}` };
+  }
+});
+ipcMain.handle('downloadMediathek', async (event, { id, quality, title, seriesTitle } = {}) => {
+  const senderId = event.sender.id, record = mvSearches.get(senderId)?.get(id);
+  if (!record) return { ok: false, error: 'Suchtreffer abgelaufen. Bitte suche erneut.' };
+  if (mvDownloads.has(senderId)) return { ok: false, error: 'Es läuft bereits ein Download.' };
+  const filmTitle = String(title || '').trim().slice(0, 200), collection = String(seriesTitle || '').trim().slice(0, 120);
+  if (!filmTitle || !collection) return { ok: false, error: 'Titel und Reihenname dürfen nicht leer sein.' };
+  if (existingMediathekFilm(record.id)) return { ok: false, error: 'Dieser Beitrag ist bereits in deiner Bibliothek eingetragen.' };
+  const urls = { hd: record.url_video_hd, standard: record.url_video, low: record.url_video_low };
+  const mediaUrl = urls[quality];
+  if (typeof mediaUrl !== 'string' || !mediaUrl.startsWith('https://')) return { ok: false, error: 'Diese Qualitätsstufe ist nicht verfügbar.' };
+  let url;
+  try { url = new URL(mediaUrl); } catch { return { ok: false, error: 'Ungültige Download-Adresse.' }; }
+  const extension = path.extname(url.pathname).toLowerCase();
+  if (!VEXT.includes(extension)) return { ok: false, error: 'Dieser Beitrag ist kein direkter Videodownload (zum Beispiel HLS/M3U8) und wird noch nicht unterstützt.' };
+  const controller = new AbortController(), job = { controller };
+  mvDownloads.set(senderId, job);
+  const senderDestroyed = () => controller.abort();
+  event.sender.once('destroyed', senderDestroyed);
+  let tempPath = null, finalPath = null;
+  try {
+    fs.mkdirSync(cfg.mediaRoot, { recursive: true });
+    const defaultName = mediaFileName(filmTitle) + extension;
+    const picked = await dialog.showSaveDialog(win, {
+      title: 'Film im Filmothek-Medienordner speichern',
+      defaultPath: path.join(cfg.mediaRoot, defaultName),
+      filters: [{ name: 'Videodatei', extensions: [extension.slice(1)] }],
+    });
+    if (picked.canceled || !picked.filePath) return { ok: false, cancelled: true };
+    finalPath = path.resolve(picked.filePath);
+    const selectedExtension = path.extname(finalPath).toLowerCase();
+    if (!selectedExtension) finalPath += extension;
+    else if (selectedExtension !== extension) return { ok: false, error: `Die Datei muss die Endung ${extension} behalten.` };
+    const mediaRootPath = path.resolve(cfg.mediaRoot), mediaRoot = await fs.promises.realpath(mediaRootPath);
+    const parentReal = await fs.promises.realpath(path.dirname(finalPath));
+    const parentInside = parentReal === mediaRoot || inside(mediaRoot, parentReal);
+    if (!inside(mediaRootPath, finalPath) || !parentInside) {
+      return { ok: false, error: 'Bitte wähle einen Speicherort innerhalb des Filmothek-Medienordners.' };
+    }
+    if (fs.existsSync(finalPath)) return { ok: false, error: 'Am gewählten Speicherort gibt es bereits eine Datei mit diesem Namen.' };
+    const response = await nfetch(mediaUrl, { signal: controller.signal });
+    if (!response.ok) throw new Error(`Der Videoserver antwortete mit HTTP ${response.status}.`);
+    if (response.url && new URL(response.url).protocol !== 'https:') throw new Error('Der Videoserver leitete auf eine unsichere HTTP-Adresse weiter.');
+    if (!response.body) throw new Error('Der Videoserver hat keine Datei geliefert.');
+    const type = (response.headers.get('content-type') || '').toLowerCase();
+    if (type.includes('mpegurl') || type.includes('x-mpegurl')) throw new Error('Dieser Beitrag ist ein HLS-Stream und kein direkter Videodownload.');
+    const total = Number(response.headers.get('content-length')) || 0;
+    tempPath = `${finalPath}.part-${crypto.randomUUID()}`;
+    let received = 0, reported = -1, reportedBytes = 0;
+    const progress = new Transform({
+      transform(chunk, encoding, callback) {
+        received += chunk.length;
+        const percent = total ? Math.floor(received / total * 100) : null;
+        const changed = total ? percent !== reported : received - reportedBytes >= 1000000;
+        if (changed && !event.sender.isDestroyed()) {
+          reported = percent;
+          reportedBytes = received;
+          event.sender.send('mediathekDownloadProgress', { received, total, percent });
+        }
+        callback(null, chunk);
+      },
+    });
+    if (!event.sender.isDestroyed()) event.sender.send('mediathekDownloadProgress', { received: 0, total, percent: 0 });
+    await pipeline(Readable.fromWeb(response.body), progress, fs.createWriteStream(tempPath, { flags: 'wx' }), { signal: controller.signal });
+    if (controller.signal.aborted) return { ok: false, cancelled: true };
+    if (!event.sender.isDestroyed()) event.sender.send('mediathekDownloadProgress', { received, total: total || received, percent: 100 });
+    await fs.promises.link(tempPath, finalPath);
+    await fs.promises.unlink(tempPath); tempPath = null;
+    const added = await addMediathekFilm(record, finalPath, filmTitle, collection);
+    return { ok: true, ...added };
+  } catch (error) {
+    if (finalPath && fs.existsSync(finalPath)) await fs.promises.rm(finalPath, { force: true });
+    if (controller.signal.aborted) return { ok: false, cancelled: true };
+    return { ok: false, error: `Download fehlgeschlagen: ${error.message}` };
+  } finally {
+    if (tempPath) await fs.promises.rm(tempPath, { force: true });
+    event.sender.removeListener('destroyed', senderDestroyed);
+    if (mvDownloads.get(senderId) === job) mvDownloads.delete(senderId);
+  }
+});
+ipcMain.handle('cancelMediathekDownload', (event) => {
+  const job = mvDownloads.get(event.sender.id);
+  if (!job) return false;
+  job.controller.abort();
+  return true;
 });
 
 /* ---- Reihen teilen ---- */

@@ -14,6 +14,7 @@
     <button data-act="list" data-n="list">Reihen</button>
     <button data-act="all" data-n="all">Alle Filme</button>
     <button data-act="watchlist" data-n="watchlist">Watchlist</button>
+    <button data-act="mediathek" data-n="mediathek">Mediathek</button>
   </nav>
   <label class="search" style="margin-left:auto"><span data-i="search"></span><input id="q" type="search" placeholder="Filme und Reihen suchen" autocomplete="off"><kbd>/</kbd></label>
   <button class="btn pri sm" data-act="new" data-i="plus">Neue Reihe</button>
@@ -38,9 +39,14 @@
 </div>
 <dialog id="panel"></dialog>
 <dialog id="editor"></dialog>
+<dialog id="mediathek-dialog"></dialog>
 <section id="substatus" class="substatus" role="status" aria-live="polite" aria-atomic="true" hidden>
   <div class="substatus-head"><strong id="substatus-text">Untertitel werden erstellt …</strong><span id="substatus-detail"></span><button class="btn danger sm" id="substatus-cancel">Abbrechen</button></div>
   <progress id="subprogress" max="100"></progress>
+</section>
+<section id="mediathek-download-status" class="substatus" role="status" aria-live="polite" aria-atomic="true" hidden>
+  <div class="substatus-head"><strong id="mediathek-download-text">Download wird vorbereitet …</strong><span id="mediathek-download-detail"></span><button class="btn danger sm" id="mediathek-download-cancel">Abbrechen</button></div>
+  <progress id="mediathek-download-progress" max="100"></progress>
 </section>
 <div id="toast" role="status" hidden></div>
 <script src="app.js"></script>

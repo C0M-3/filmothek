@@ -1,6 +1,6 @@
 # Filmothek
 
-Persönliche Filmothek für Linux. Deine eigenen Videodateien, geordnet nach Reihen, mit Fortschritt, Bewertungen und Notizen. Läuft komplett offline und ohne Konto.
+Persönliche Filmothek für Linux. Deine eigenen Videodateien, geordnet nach Reihen, mit Fortschritt, Bewertungen und Notizen. Die lokale Bibliothek läuft ohne Konto; die Mediathek- und TMDB-Suche benötigen eine Internetverbindung.
 
 Gebaut mit Electron, ohne Frontend-Framework und ohne Laufzeit-Abhängigkeiten.
 
@@ -11,6 +11,7 @@ Gebaut mit Electron, ohne Frontend-Framework und ohne Laufzeit-Abhängigkeiten.
 - Eingebauter Player für MP4, M4V, WebM und OGV, andere Formate öffnen in mpv, VLC, Celluloid, Totem oder per `xdg-open`
 - Fortschritt merken, „Weiter ansehen“, Vorschaubild beim Fahren über die Zeitleiste
 - Untertitel: `.srt` und `.vtt` neben dem Film werden automatisch geladen (Taste `C`)
+- MediathekViewWeb-Beiträge suchen, herunterladen und direkt als Film in eine Reihe übernehmen
 - Eigene Schlagwörter, Watchlist, Bewertung (Sterne) und formatierte Markdown-Notizen pro Film
 - Am Ende eines Films den nächsten verfügbaren Film der Reihe vorschlagen und auf Wunsch starten
 - Reihen direkt in der App anlegen und bearbeiten, mehrere Videodateien auf einmal hinzufügen
@@ -46,7 +47,7 @@ Das Ergebnis liegt in `dist/Filmothek-<Version>.AppImage`. Gebaut und getestet m
 ## Projektstruktur
 
 ```
-main.js            Hauptprozess: Fenster, Dateisuche, Reihen laden/speichern, TMDB, Untertitel
+main.js            Hauptprozess: Fenster, Dateisuche, Reihen laden/speichern, Mediathek-Downloads, TMDB, Untertitel
 preload.js         Schmale, sichere Brücke (window.api) zwischen Hauptprozess und Oberfläche
 renderer/
   index.html       Gerüst und Content-Security-Policy
@@ -108,6 +109,8 @@ Dateien werden auch gefunden, wenn nur die Endung abweicht (`phoenix.mkv` oder `
 
 ## Optionale Erweiterungen
 
+**MediathekViewWeb.** Die Suche fragt die öffentliche MediathekViewWeb-Schnittstelle ab; dafür ist eine Internetverbindung erforderlich. Direkte Videodateien können in den Filmothek-Medienordner geladen und einer Reihe hinzugefügt werden. HLS/M3U8-Streams werden nicht unterstützt.
+
 **TMDB-Filmdaten.** Kostenlosen API-Schlüssel auf themoviedb.org erstellen und in den Einstellungen eintragen. Im Reihen-Editor lädt „Infos laden“ Plakat, Beschreibung, Jahr und Besetzung. Diese App nutzt die TMDB-API, wird aber von TMDB nicht unterstützt oder zertifiziert.
 
 **Untertitel aus der Tonspur.** Braucht [Whisper](https://github.com/openai/whisper) im `PATH` und ffmpeg:
@@ -122,7 +125,7 @@ Ist Whisper vorhanden, erscheint auf der Filmseite „Untertitel erzeugen“. W�
 
 ## Automatische Screenshots
 
-Mit `FILMOTHEK_SHOT=/pfad/prefix npm start` speichert die App nacheinander Screenshots von Start, Reihe, Film, Alle Filme und Player und beendet sich danach. Gedacht für schnelle visuelle Tests.
+Mit `FILMOTHEK_SHOT=/pfad/prefix npm start` speichert die App nacheinander Screenshots von Start, Reihe, Film, Alle Filme, Mediathek und Player und beendet sich danach. Gedacht für schnelle visuelle Tests.
 
 ## Lizenz
 

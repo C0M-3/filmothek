@@ -48,6 +48,23 @@ h2 small{font:600 14px var(--ui);color:var(--dim);margin-left:10px}
 .head{padding:36px 0 8px}
 .sub,.meta{color:var(--dim);font-size:16px;font-weight:500;margin:10px 0 0}
 .empty{color:var(--dim);max-width:54ch}
+.mv-search{display:flex;gap:10px;max-width:900px;margin-top:22px}
+#mv-query{flex:1;min-width:0;height:46px;padding:0 14px;border:1px solid var(--s3);border-radius:4px;background:var(--s1);color:#fff;font:inherit}
+#mv-query:focus{border-color:var(--acc);outline:none}
+.mv-help,.mv-count{color:var(--dim);font-size:13px}
+.mv-results{max-width:1120px;margin-top:26px}
+.mv-count{margin-bottom:12px}
+.mv-result{padding:20px;margin:12px 0;background:var(--s1);border:1px solid var(--line);border-radius:6px}
+.mv-result-head{display:flex;align-items:flex-start;justify-content:space-between;gap:20px}
+.mv-result h2{font-size:19px;margin-top:5px}
+.mv-meta{margin:0;color:var(--dim);font-size:13px}
+.mv-description{margin:12px 0 0;color:#d0d0d0;white-space:pre-line}
+.mv-unavailable,.mv-error{color:#ffb27a}
+.mv-pagination{display:flex;justify-content:space-between;max-width:1120px;margin:20px 0 40px}
+.mv-dialog-body{display:grid;gap:14px;padding:16px 28px 22px}
+.mv-dialog-help{margin:0;color:var(--dim);font-size:13px}
+#mediathek-dialog{width:min(560px,92vw)}
+.fld select{font:inherit;color:#fff;background:#000;border:1px solid var(--s3);border-radius:4px;padding:9px 11px;min-width:0;width:100%}
 .hero{position:relative;min-height:min(62vh,560px);display:flex;align-items:flex-end;overflow:hidden;background:linear-gradient(120deg,color-mix(in srgb,var(--c) 85%,#000),#000 75%)}
 .hero.short{min-height:300px}
 .hero::after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,#000 2%,#0000 55%),linear-gradient(90deg,#000b,#0000 70%)}
@@ -153,6 +170,7 @@ dialog::backdrop{background:#000b}
 #toast[data-kind=success]{background:#d9f6e4;color:#123d24}
 #toast[data-kind=error]{background:#ffe0dc;color:#641b14}
 .substatus{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:39;width:min(560px,calc(100vw - 32px));padding:16px 18px;background:var(--s1);border:1px solid var(--line);border-radius:6px;box-shadow:0 8px 30px #000a}
+#mediathek-download-status{bottom:128px}
 .substatus-head{display:flex;align-items:center;gap:12px}
 .substatus-head strong{flex:1}
 #substatus-detail{color:var(--dim);font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
