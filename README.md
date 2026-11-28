@@ -1,6 +1,6 @@
 # Filmothek
 
-Persönliche Filmothek für Linux. Deine eigenen Videodateien, geordnet nach Reihen, mit Fortschritt, Bewertungen und Notizen. Die lokale Bibliothek läuft ohne Konto; die Mediathek- und TMDB-Suche benötigen eine Internetverbindung.
+Persönliche Filmothek für Linux mit einem experimentellen Windows-Build. Deine eigenen Videodateien, geordnet nach Reihen, mit Fortschritt, Bewertungen und Notizen. Die lokale Bibliothek läuft ohne Konto; die Mediathek- und TMDB-Suche benötigen eine Internetverbindung.
 
 Gebaut mit Electron, ohne Frontend-Framework und ohne Laufzeit-Abhängigkeiten.
 
@@ -23,7 +23,7 @@ Gebaut mit Electron, ohne Frontend-Framework und ohne Laufzeit-Abhängigkeiten.
 
 ## Entwicklung
 
-Voraussetzung: Node.js 20 oder neuer.
+Voraussetzung: Node.js 22.12 oder neuer.
 
 ```bash
 npm install
@@ -43,6 +43,19 @@ npm run dist
 ```
 
 Das Ergebnis liegt in `dist/Filmothek-<Version>.AppImage`. Gebaut und getestet mit Electron 45.4.1.
+
+## Windows-Installer bauen
+
+Auf Windows mit Node.js 22.12 oder neuer im Projektordner ausführen:
+
+```powershell
+npm install
+npm run dist:win
+```
+
+Der NSIS-Installer für 64-Bit-Windows wird unter `dist/Filmothek-<Version>.exe` erstellt. Ein Windows-Build lässt sich auch von Linux aus anstoßen, dafür wird jedoch Wine benötigt; alternativ kann der Befehl auf einem Windows-Rechner oder Windows-CI-Runner ausgeführt werden.
+
+Der Windows-Build ist experimentell und nicht vollständig plattformangepasst. Insbesondere die Erkennung und Verwendung externer Player sowie die Whisper-Untertitelerzeugung verwenden derzeit Linux-spezifische Funktionen und sind unter Windows möglicherweise nicht verfügbar.
 
 ## Projektstruktur
 
