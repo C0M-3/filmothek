@@ -9,7 +9,8 @@
   "scripts": {
     "start": "electron .",
     "start:nosandbox": "electron . --no-sandbox",
-    "dist": "electron-builder --linux AppImage"
+    "dist": "electron-builder --linux AppImage",
+    "dist:win": "electron-builder --win nsis --x64"
   },
   "devDependencies": {
     "electron": "45.4.1",
