@@ -27,6 +27,12 @@ Gebaut mit Electron, ohne Frontend-Framework und ohne Laufzeit-Abhängigkeiten.
 
 Unter **Einstellungen** lässt sich die Darstellung global auf Hell, Dunkel oder den Systemmodus setzen. Dazu gibt es fünf Akzentfarben. Aktivierte Bannerfarben einer Reihe haben auf deren Reihen- und Filmseiten Vorrang.
 
+## Neu in Version 0.6.0
+
+- TMDB-Suche mit eigenem Suchbegriff, Unterstützung für TV-Folgen und Bestätigung vor dem Ersetzen vorhandener Bilder.
+- „Alle Filme“ mit kombinierten Filtern nach Verfügbarkeit, Watchlist und Schlagwort sowie globaler Sortierung.
+- Verständlichere Rückmeldungen und sichereres Bearbeiten von Reihen; neues Filmothek-App-Icon.
+
 ## Neu in Version 0.5.0
 
 - Globale Themes mit fünf Akzentfarben; optional übernimmt eine Reihe oder ein Film die Akzentfarbe des Banners.
@@ -108,7 +114,9 @@ renderer/
   app.js           Ansichten, Navigation, Player, Einstellungen, Fortschritt, Notizen
   extra.js         Reihen-Editor, Teilen, Ordnerhinweise, Sterne, Untertitel-Erzeugung
 reihen/            Mitgelieferte Beispielreihe und Vorlage
-build/icon.png     App-Icon
+build/icon.png     App-Icon für Linux
+build/icon.svg     Vektorquelle des App-Icons
+build/icon.ico     App-Icon für Windows
 ```
 
 ## Daten und Speicherorte
