@@ -26,6 +26,12 @@ Gebaut mit Electron, ohne Frontend-Framework und ohne Laufzeit-Abhängigkeiten.
 
 Unter **Einstellungen** lässt sich die Darstellung global auf Hell, Dunkel oder den Systemmodus setzen. Dazu gibt es fünf Akzentfarben. Aktivierte Bannerfarben einer Reihe haben auf deren Reihen- und Filmseiten Vorrang.
 
+## Neu in Version 0.5.0
+
+- Globale Themes mit fünf Akzentfarben; optional übernimmt eine Reihe oder ein Film die Akzentfarbe des Banners.
+- Reihen- und Filmbanner mit Verlauf zum unteren Rand sowie eine übersichtlichere Film-Detailansicht.
+- MediathekViewWeb-Downloads zeigen Fortschritt, geladene Datenmenge und – sofern verfügbar – den Prozentwert. Abbruch sowie Erfolg und Fehler werden klar angezeigt.
+
 ## Screenshots
 
 <p align="center">
