@@ -1,0 +1,48 @@
+{
+  "id": "petzold",
+  "reihenfolge": 1,
+  "titel": "Christian Petzold",
+  "untertitel": "Phoenix, Transit, Undine und die Gespenster-Trilogie",
+  "beschreibung": "Filme des Regisseurs Christian Petzold, dazu ein Gespräch mit ihm.",
+  "farbe": "#46627f",
+  "modus": "dust",
+  "cover": null,
+  "gruppen": [
+    {
+      "titel": "Filme",
+      "filme": [
+        { "id": "phoenix", "titel": "Phoenix", "jahr": "2014", "besetzung": "Nina Hoss, Ronald Zehrfeld",
+          "beschreibung": "Berlin 1945: Eine Überlebende kehrt mit neu operiertem Gesicht zurück und sucht ihren Mann, der sie nicht erkennt.",
+          "datei": "petzold/phoenix.mkv", "farbe": "#9a4030", "modus": "ember" },
+        { "id": "transit", "titel": "Transit", "jahr": "2018", "besetzung": "Franz Rogowski, Paula Beer",
+          "beschreibung": "Nach Anna Seghers: In Marseille wartet ein Flüchtling auf Papiere und übernimmt die Identität eines toten Schriftstellers.",
+          "datei": "petzold/transit.mkv", "farbe": "#2f7a80", "modus": "fog" },
+        { "id": "undine", "titel": "Undine", "jahr": "2020", "besetzung": "Paula Beer, Franz Rogowski",
+          "beschreibung": "Eine Berliner Stadthistorikerin wird verlassen. Ein alter Mythos holt sie ein.",
+          "datei": "petzold/undine.mkv", "farbe": "#3f68a0", "modus": "ripple" }
+      ]
+    },
+    {
+      "titel": "Gespenster-Trilogie",
+      "filme": [
+        { "id": "gespenster", "titel": "Gespenster", "jahr": "2005", "besetzung": "Julia Hummer, Sabine Timoteo",
+          "beschreibung": "Berlin: Zwei junge Frauen begegnen sich im Park, eine Mutter sucht ihre verschwundene Tochter.",
+          "datei": "petzold/gespenster.mkv", "farbe": "#56755a", "modus": "fog" },
+        { "id": "yella", "titel": "Yella", "jahr": "2007", "besetzung": "Nina Hoss, Devid Striesow",
+          "beschreibung": "Yella verlässt ihre Heimat im Osten und beginnt in der Welt der Finanzgeschäfte neu.",
+          "datei": "petzold/yella.mkv", "farbe": "#80804f", "modus": "dust" },
+        { "id": "jerichow", "titel": "Jerichow", "jahr": "2008", "besetzung": "Nina Hoss, Benno Fürmann, Hilmar Thate",
+          "beschreibung": "An der Ostseeküste verbindet sich ein Dreieck aus Schulden, Abhängigkeit und Begehren.",
+          "datei": "petzold/jerichow.mkv", "farbe": "#a08848", "modus": "dust" }
+      ]
+    },
+    {
+      "titel": "Bonus",
+      "filme": [
+        { "id": "interview", "titel": "Interview", "jahr": "Bonus", "besetzung": "Christian Petzold",
+          "beschreibung": "Christian Petzold spricht über seine Filme.",
+          "datei": "petzold/interview.mkv", "farbe": "#7a7f88", "modus": "dust" }
+      ]
+    }
+  ]
+}

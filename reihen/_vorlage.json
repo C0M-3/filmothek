@@ -1,0 +1,21 @@
+{
+  "id": "meine-reihe",
+  "reihenfolge": 2,
+  "titel": "Name der Reihe",
+  "untertitel": "Kurzer Untertitel",
+  "beschreibung": "Ein bis zwei Sätze zur Reihe.",
+  "farbe": "#6a5a8a",
+  "modus": "fog",
+  "cover": "meine-reihe/cover.jpg",
+  "gruppen": [
+    {
+      "titel": "Filme",
+      "filme": [
+        { "id": "film-1", "titel": "Titel", "jahr": "2000", "besetzung": "Name, Name",
+          "beschreibung": "Worum geht es?",
+          "datei": "meine-reihe/film-1.mkv", "poster": "meine-reihe/film-1.jpg",
+          "farbe": "#6a5a8a", "modus": "dust" }
+      ]
+    }
+  ]
+}

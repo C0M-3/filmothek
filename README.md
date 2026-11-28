@@ -1,1 +1,128 @@
-# filmothek
+# Filmothek
+
+Persönliche Filmothek für Linux. Deine eigenen Videodateien, geordnet nach Reihen, mit Fortschritt, Bewertungen und Notizen. Läuft komplett offline und ohne Konto.
+
+Gebaut mit Electron, ohne Frontend-Framework und ohne Laufzeit-Abhängigkeiten.
+
+## Funktionen
+
+- Reihen und Filme in horizontalen Reihen, Banner mit dem zuletzt angesehenen Film
+- Suche über Titel, Jahr, Besetzung und Reihen (Taste `/`)
+- Eingebauter Player für MP4, M4V, WebM und OGV, andere Formate öffnen in mpv, VLC, Celluloid, Totem oder per `xdg-open`
+- Fortschritt merken, „Weiter ansehen“, Vorschaubild beim Fahren über die Zeitleiste
+- Untertitel: `.srt` und `.vtt` neben dem Film werden automatisch geladen (Taste `C`)
+- Eigene Bewertung (Sterne) und Notizen pro Film
+- Reihen direkt in der App anlegen und bearbeiten, mehrere Videodateien auf einmal hinzufügen
+- Reihen teilen: Export und Import als JSON, ohne Filmdateien und ohne lokale Pfade
+- Ordner überwachen: neue Dateien im Medienordner werden vorgeschlagen
+- Filmdaten von TMDB nachladen (optional)
+- Untertitel aus der Tonspur erzeugen mit Whisper (optional)
+- Bedienung per Tastatur: Pfeile, `Enter`, `Esc`, `Backspace`, `F11`/`F` für Vollbild
+
+## Entwicklung
+
+Voraussetzung: Node.js 20 oder neuer.
+
+```bash
+npm install
+npm start
+```
+
+Auf Systemen, auf denen die Electron-Sandbox nicht läuft (z. B. in Containern), hilft:
+
+```bash
+npm run start:nosandbox
+```
+
+## AppImage bauen
+
+```bash
+npm run dist
+```
+
+Das Ergebnis liegt in `dist/Filmothek-<Version>.AppImage`. Gebaut und getestet mit Electron 45.4.1.
+
+## Projektstruktur
+
+```
+main.js            Hauptprozess: Fenster, Dateisuche, Reihen laden/speichern, TMDB, Untertitel
+preload.js         Schmale, sichere Brücke (window.api) zwischen Hauptprozess und Oberfläche
+renderer/
+  index.html       Gerüst und Content-Security-Policy
+  style.css        Gesamtes Styling
+  app.js           Ansichten, Navigation, Player, Einstellungen, Fortschritt, Notizen
+  extra.js         Reihen-Editor, Teilen, Ordnerhinweise, Sterne, Untertitel-Erzeugung
+reihen/            Mitgelieferte Beispielreihe und Vorlage
+build/icon.png     App-Icon
+```
+
+## Daten und Speicherorte
+
+| Was | Wo |
+| --- | --- |
+| Filme | Medienordner, Standard `~/Videos/Filmothek`, in den Einstellungen änderbar |
+| Eigene Reihen | `<userData>/reihen/*.json` (Ordner öffnen über Einstellungen) |
+| Einstellungen | `<userData>/config.json` |
+| Geladene Plakate | `<userData>/posters/` |
+| Fortschritt, Bewertungen, Notizen | `localStorage` der App |
+
+`<userData>` ist unter Linux in der Regel `~/.config/filmothek`.
+
+Hinweis: Fortschritt, Bewertungen und Notizen liegen nur im `localStorage` und sind nicht Teil der Reihendateien. Ein Export dafür ist noch nicht eingebaut.
+
+## Reihen-Format
+
+Eine Reihe ist eine JSON-Datei. Dateipfade sind relativ zum Medienordner. Eine Vorlage liegt in `reihen/_vorlage.json`.
+
+```json
+{
+  "id": "meine-reihe",
+  "reihenfolge": 2,
+  "titel": "Name der Reihe",
+  "untertitel": "Kurzer Untertitel",
+  "beschreibung": "Ein bis zwei Sätze.",
+  "farbe": "#6a5a8a",
+  "cover": "meine-reihe/cover.jpg",
+  "gruppen": [
+    {
+      "titel": "Filme",
+      "filme": [
+        {
+          "id": "film-1",
+          "titel": "Titel",
+          "jahr": "2000",
+          "besetzung": "Name, Name",
+          "beschreibung": "Worum geht es?",
+          "datei": "meine-reihe/film-1.mkv",
+          "poster": "meine-reihe/film-1.jpg",
+          "farbe": "#6a5a8a"
+        }
+      ]
+    }
+  ]
+}
+```
+
+Dateien werden auch gefunden, wenn nur die Endung abweicht (`phoenix.mkv` oder `phoenix.mp4`). Fehlt ein Plakat, sucht die App ein Bild mit gleichem Namen neben dem Video (`.jpg`, `.jpeg`, `.png`, `.webp`).
+
+## Optionale Erweiterungen
+
+**TMDB-Filmdaten.** Kostenlosen API-Schlüssel auf themoviedb.org erstellen und in den Einstellungen eintragen. Im Reihen-Editor lädt „Infos laden“ Plakat, Beschreibung, Jahr und Besetzung. Diese App nutzt die TMDB-API, wird aber von TMDB nicht unterstützt oder zertifiziert.
+
+**Untertitel aus der Tonspur.** Braucht [Whisper](https://github.com/openai/whisper) im `PATH` und ffmpeg:
+
+```bash
+pip install openai-whisper
+```
+
+Ist Whisper vorhanden, erscheint auf der Filmseite „Untertitel erzeugen“. Die `.vtt`-Datei landet neben dem Film.
+
+**Externe Player.** Für Formate, die der eingebaute Player nicht abspielt (z. B. MKV), muss mpv, VLC, Celluloid oder Totem installiert sein.
+
+## Automatische Screenshots
+
+Mit `FILMOTHEK_SHOT=/pfad/prefix npm start` speichert die App nacheinander Screenshots von Start, Reihe, Film, Alle Filme und Player und beendet sich danach. Gedacht für schnelle visuelle Tests.
+
+## Lizenz
+
+Noch nicht festgelegt. Vor dem Veröffentlichen eine `LICENSE`-Datei ergänzen und `author` in der `package.json` anpassen.

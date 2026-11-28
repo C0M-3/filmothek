@@ -1,0 +1,263 @@
+(() => {
+'use strict';
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const IC = {
+  play: '<path d="M8 5.5v13l11-6.5z" fill="currentColor"/>',
+  pause: '<rect x="6.5" y="5" width="4" height="14" rx="1" fill="currentColor"/><rect x="13.5" y="5" width="4" height="14" rx="1" fill="currentColor"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4-4"/>',
+  sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+  back: '<path d="M15 5l-7 7 7 7"/>',
+  full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  next: '<path d="M9 5l7 7-7 7"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  trash: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>',
+  star: '<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9l-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z"/>',
+  cc: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10.5 10a2 2 0 1 0 0 4M16.5 10a2 2 0 1 0 0 4"/>',
+  share: '<path d="M12 15V4M8 8l4-4 4 4M5 14v5h14v-5"/>',
+  replay: '<path d="M4 12a8 8 0 1 0 2.6-5.9M4 4v4h4"/>',
+};
+const ic = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${IC[n]}</svg>`;
+document.querySelectorAll('[data-i]').forEach((e) => e.insertAdjacentHTML('afterbegin', ic(e.dataset.i)));
+let LIB = [], CFG = {}, stack = [], cur = { v: 'home' }, prog = {};
+try { prog = JSON.parse(localStorage.getItem('prog') || '{}'); } catch {}
+const saveProg = () => { try { localStorage.setItem('prog', JSON.stringify(prog)); } catch {} };
+let meta = {}; try { meta = JSON.parse(localStorage.getItem('meta') || '{}'); } catch {}
+const saveMeta = () => { try { localStorage.setItem('meta', JSON.stringify(meta)); } catch {} };
+let HAS_WHISPER = false, NEW = [];
+async function checkNew() {
+  let ign = []; try { ign = JSON.parse(localStorage.getItem('ign') || '[]'); } catch {}
+  const files = (await api.scan()).filter((p) => !ign.includes(p)), g = {};
+  for (const p of files) { const parts = p.split(/[\\/]/), d = parts.length > 1 ? parts[0] : ''; (g[d] = g[d] || []).push(p); }
+  const nw = Object.entries(g).map(([dir, files]) => ({ dir, files })), changed = JSON.stringify(nw) !== JSON.stringify(NEW); NEW = nw; return changed;
+}
+async function ignoreNew(i) {
+  let ign = []; try { ign = JSON.parse(localStorage.getItem('ign') || '[]'); } catch {}
+  try { localStorage.setItem('ign', JSON.stringify([...ign, ...NEW[i].files])); } catch {}
+  await checkNew(); render();
+}
+const fmt = (s) => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
+const all = () => LIB.flatMap((s) => (s.gruppen || []).flatMap((g) => (g.filme || []).map((f) => ({ f, s }))));
+const get = (sid, fid) => all().find((x) => x.s.id === sid && x.f.id === fid);
+const resumable = (f) => { const p = prog[f.id]; return f.vorhanden && p && p.d && p.t > 10 && p.t < p.d * .95 ? p : null; };
+
+/* ---------- Bausteine ---------- */
+const poster = (title, url, extra = '') => `<div class="poster"${url ? ` style="background-image:url('${url}')"` : ''}>${url ? '' : `<b>${esc(title)}</b>`}${extra}</div>`;
+const card = (f, s) => {
+  const p = resumable(f), pct = p ? p.t / p.d * 100 : 0;
+  return `<button class="card${f.vorhanden ? '' : ' off'}" data-film="${esc(s.id)}|${esc(f.id)}" style="--c:${f.farbe || s.farbe}">
+    ${poster(f.titel, f.posterUrl, (f.vorhanden ? '' : '<i>Datei fehlt</i>') + (pct ? `<u style="width:${pct}%"></u>` : ''))}
+    <span class="t">${esc(f.titel)}</span><span class="y">${p ? `noch ${Math.max(1, Math.round((p.d - p.t) / 60))} Min.` : esc(f.jahr || '')}</span></button>`;
+};
+const seriesCard = (s) => {
+  const fs = all().filter((x) => x.s === s), miss = fs.filter((x) => !x.f.vorhanden).length;
+  return `<button class="card" data-series="${esc(s.id)}" style="--c:${s.farbe}">${poster(s.titel, s.coverUrl)}
+    <span class="t">${esc(s.titel)}</span><span class="y">${fs.length} ${fs.length === 1 ? 'Film' : 'Filme'}${miss ? `, ${miss} fehlen` : ''}</span></button>`;
+};
+const sect = (title, items) => `<div class="rh"><h2>${esc(title)}</h2></div><div class="rail"><div class="track">${items}</div><button class="rb l" data-rail="-1" aria-label="Zurück">${ic('back')}</button><button class="rb r" data-rail="1" aria-label="Weiter">${ic('next')}</button></div>`;
+const gsect = (title, items, n) => `<h2>${esc(title)}${n != null ? `<small>${n}</small>` : ''}</h2><div class="grid">${items}</div>`;
+
+/* ---------- Ansichten ---------- */
+const stars = (r) => [1, 2, 3, 4, 5].map((n) => `<button class="star${n <= r ? ' on' : ''}" data-star="${n}" aria-label="${n} ${n === 1 ? 'Stern' : 'Sterne'}">${ic('star')}</button>`).join('');
+const mine = (sid, fid) => { const m = meta[sid + '/' + fid] || {}; return `<div class="mine" data-mk="${esc(sid)}/${esc(fid)}"><div class="stars" role="group" aria-label="Deine Bewertung">${stars(m.r || 0)}</div><label class="fld"><span>Deine Notizen</span><textarea id="note" rows="4" placeholder="Gedanken, Szenen, Zitate">${esc(m.n || '')}</textarea></label></div>`; };
+const newBar = () => NEW.map((g, i) => `<div class="bar"><span><b>${g.files.length} neue ${g.files.length === 1 ? 'Datei' : 'Dateien'}</b> in ${g.dir ? '„' + esc(g.dir) + '“' : 'deinem Medienordner'} gefunden</span><span><button class="btn sm pri" data-newgrp="${i}">Hinzufügen</button> <button class="btn sm ghost" data-ign="${i}">Ignorieren</button></span></div>`).join('');
+const heroFilm = (f, s) => {
+  const p = resumable(f), k = `${esc(s.id)}|${esc(f.id)}`;
+  return `<section class="hero" style="--c:${f.farbe || s.farbe}">${f.posterUrl ? `<div class="hbg" style="background-image:url('${f.posterUrl}')"></div>` : ''}<div class="hin pad"><div class="htx"><h1>${esc(f.titel)}</h1><p class="meta">${esc([f.jahr, s.titel].filter(Boolean).join(', '))}</p><p class="hd">${esc(f.beschreibung || '')}</p>
+  <div class="acts"><button class="btn pri lg" data-play="${k}|${p ? 'resume' : 'start'}">${ic('play')}${p ? 'Fortsetzen bei ' + fmt(p.t) : 'Jetzt ansehen'}</button><button class="btn ghost lg" data-film="${k}">Mehr Infos</button></div></div>${poster(f.titel, f.posterUrl)}</div></section><!--/hero-->`;
+};
+const vHome = () => {
+  const cont = all().filter(({ f }) => resumable(f)).sort((a, b) => prog[b.f.id].ts - prog[a.f.id].ts);
+  const hf = cont[0] || all().find(({ f }) => f.vorhanden);
+  return (hf ? heroFilm(hf.f, hf.s) : '') + newBar() + (cont.length ? sect('Weiter ansehen', cont.map(({ f, s }) => card(f, s)).join('')) : '') +
+    (LIB.length ? sect('Reihen', LIB.map(seriesCard).join('')) : '<h1>Noch keine Reihen</h1><p class="sub empty">Lege JSON-Dateien im Reihen-Ordner ab. Du erreichst ihn über die Einstellungen.</p>');
+};
+const vList = () => `<header class="head lh"><h1>Reihen</h1><button class="btn" data-act="import">Reihe importieren</button></header><div class="grid">${LIB.map(seriesCard).join('')}</div>`;
+const vSeries = (id) => {
+  const s = LIB.find((x) => x.id === id); if (!s) return vHome();
+  return `<section class="hero short" style="--c:${s.farbe}"><div class="hin pad"><div class="htx"><h1>${esc(s.titel)}</h1>${s.untertitel ? `<p class="meta">${esc(s.untertitel)}</p>` : ''}${s.beschreibung ? `<p class="hd">${esc(s.beschreibung)}</p>` : ''}<div class="acts"><button class="btn ghost" data-act="edit" data-id="${esc(s.id)}">${ic('edit')}Reihe bearbeiten</button><button class="btn ghost" data-act="export" data-id="${esc(s.id)}">${ic('share')}Reihe teilen</button></div></div></div></section><!--/hero-->` +
+    (s.gruppen || []).map((g) => sect(g.titel, (g.filme || []).map((f) => card(f, s)).join(''), (g.filme || []).length)).join('');
+};
+const vFilm = (sid, fid) => {
+  const r = get(sid, fid); if (!r) return vHome(); const { f, s } = r, p = resumable(f), k = `${esc(sid)}|${esc(fid)}`;
+  const facts = [['Jahr', f.jahr], ['Besetzung', f.besetzung], ['Reihe', s.titel]].filter((x) => x[1]).map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('');
+  return `<div class="detail" style="--c:${f.farbe || s.farbe}">${poster(f.titel, f.posterUrl)}
+  <div><button class="crumb" data-series="${esc(sid)}">${ic('back').replace('<svg', '<svg style="width:14px;height:14px;vertical-align:-2px"')} ${esc(s.titel)}</button>
+  <h1>${esc(f.titel)}</h1><dl>${facts}</dl><p class="desc">${esc(f.beschreibung || '')}</p>
+  <div class="acts">${!f.vorhanden ? `<button class="btn pri" disabled>${ic('play')}Abspielen</button>` : p
+    ? `<button class="btn pri" data-play="${k}|resume">${ic('play')}Fortsetzen bei ${fmt(p.t)}</button><button class="btn" data-play="${k}|start">${ic('replay')}Von vorn</button>`
+    : `<button class="btn pri" data-play="${k}|start">${ic('play')}Abspielen</button>`}${f.vorhanden && HAS_WHISPER ? `<button class="btn" data-act="gensubs" data-k="${k}">${ic('cc')}Untertitel erzeugen</button>` : ''}</div>${mine(sid, fid)}
+  ${f.vorhanden ? '' : `<p class="warn">Die Datei fehlt. Erwartet wird <code>${esc(f.erwartet)}</code>. Lege den Film dort ab oder wähle in den Einstellungen einen anderen Medienordner.</p>`}</div></div>`;
+};
+const vAll = () => `<header class="head"><h1>Alle Filme</h1></header>` + (LIB.map((s) => {
+  const fs = all().filter((x) => x.s === s); return sect(s.titel, fs.map(({ f }) => card(f, s)).join(''), fs.length);
+}).join('') || '<p class="empty">Noch keine Filme.</p>');
+const vSearch = (q) => {
+  const t = q.toLowerCase().trim();
+  const fs = all().filter(({ f, s }) => [f.titel, f.jahr, f.besetzung, f.beschreibung, s.titel].join(' ').toLowerCase().includes(t));
+  const ss = LIB.filter((s) => (s.titel + ' ' + (s.untertitel || '')).toLowerCase().includes(t));
+  return `<header class="head"><h1>Suche</h1><p class="sub">${fs.length + ss.length} Treffer für „${esc(q)}“</p></header>` +
+    (ss.length ? gsect('Reihen', ss.map(seriesCard).join('')) : '') + (fs.length ? gsect('Filme', fs.map(({ f, s }) => card(f, s)).join('')) : '') +
+    (!ss.length && !fs.length ? '<p class="empty">Nichts gefunden. Probiere einen Titel, ein Jahr oder einen Namen aus der Besetzung.</p>' : '');
+};
+function render() {
+  const v = cur.v;
+  const body = v === 'series' ? vSeries(cur.a) : v === 'film' ? vFilm(cur.a, cur.b) : v === 'all' ? vAll() : v === 'list' ? vList() : v === 'search' ? vSearch(cur.a) : vHome();
+  const hi = body.indexOf('<!--/hero-->'), hero = hi < 0 ? '' : body.slice(0, hi), rest = hi < 0 ? body : body.slice(hi + 12);
+  $('#view').innerHTML = hero + `<div class="pad body">${rest}</div>`;
+  $('#view').scrollTop = 0;
+  const on = v === 'series' || v === 'film' ? 'list' : v;
+  document.querySelectorAll('#top nav button').forEach((b) => b.classList.toggle('on', b.dataset.n === on));
+  if (v !== 'search') $('#q').value = '';
+}
+
+/* ---------- Navigation ---------- */
+const nav = (v, a, b) => { stack.push(cur); cur = { v, a, b }; render(); };
+const home = () => { stack = []; cur = { v: 'home' }; render(); };
+function back() {
+  if ($('#panel').open) { $('#panel').close(); return; }
+  if (!$('#player').hidden) { closePlayer(); return; }
+  if (stack.length) { cur = stack.pop(); render(); }
+}
+function toast(t) { const e = $('#toast'); e.textContent = t; e.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => (e.hidden = true), 4500); }
+
+/* ---------- Player ---------- */
+const tv = document.createElement('video'); tv.muted = true; tv.preload = 'auto';
+let subUrl = null;
+async function loadSubs(f) {
+  vid.querySelectorAll('track').forEach((t) => t.remove()); if (subUrl) URL.revokeObjectURL(subUrl); subUrl = null; $('#pcc').hidden = true; $('#pcc').classList.remove('on');
+  const v = await api.subs(f.pfad); if (!v || playing !== f) return;
+  subUrl = URL.createObjectURL(new Blob([v], { type: 'text/vtt' }));
+  const t = document.createElement('track'); t.kind = 'subtitles'; t.label = 'Untertitel'; t.src = subUrl; vid.appendChild(t); t.track.mode = 'hidden'; $('#pcc').hidden = false;
+}
+const vid = $('#vid'), pl = $('#player'); let playing = null, lastSave = 0, hideT;
+const setPP = () => { $('#pp').innerHTML = ic(vid.paused ? 'play' : 'pause'); };
+function save() {
+  if (!playing || !vid.duration) return;
+  if (vid.currentTime > vid.duration * .95) delete prog[playing.id]; else prog[playing.id] = { t: vid.currentTime, d: vid.duration, ts: Date.now() };
+  saveProg();
+}
+async function external(f) {
+  const r = await api.playExternal(f.pfad);
+  toast(r.ok ? `Geöffnet in ${r.player}.` : 'Kein Player gefunden. Installiere mpv oder VLC.');
+}
+async function playFilm(sid, fid, how) {
+  const r = get(sid, fid); if (!r || !r.f.vorhanden) return; const f = r.f;
+  const ext = (f.pfad.split('.').pop() || '').toLowerCase();
+  if (!['mp4', 'm4v', 'webm', 'ogv'].includes(ext) || CFG.player === 'extern') { external(f); return; }
+  playing = f; pl.hidden = false; $('#ptitle').textContent = f.titel; vid.src = f.url;
+  const p = prog[f.id];
+  vid.onloadedmetadata = () => { if (how === 'resume' && p) vid.currentTime = p.t; vid.play(); };
+  vid.onerror = () => { closePlayer(true); external(f); };
+  loadSubs(f); await api.fullscreen(true); showUi();
+}
+function closePlayer(silent) {
+  tv.removeAttribute('src'); $('#thumb').hidden = true; save(); vid.pause(); vid.removeAttribute('src'); vid.load(); pl.hidden = true; playing = null; api.fullscreen(false);
+  if (!silent) render();
+}
+function showUi() { pl.classList.remove('idle'); clearTimeout(hideT); hideT = setTimeout(() => { if (!vid.paused) pl.classList.add('idle'); }, 2800); }
+const toggle = () => (vid.paused ? vid.play() : vid.pause());
+pl.addEventListener('mousemove', showUi);
+vid.addEventListener('timeupdate', () => {
+  const v = vid.duration ? vid.currentTime / vid.duration * 1000 : 0;
+  $('#seek').value = v; $('#seek').style.setProperty('--v', v / 10 + '%');
+  $('#tm').textContent = fmt(vid.currentTime) + ' / ' + fmt(vid.duration);
+  if (Date.now() - lastSave > 5000) { lastSave = Date.now(); save(); }
+});
+vid.addEventListener('ended', () => { if (playing) { prog[playing.id] && delete prog[playing.id]; saveProg(); } closePlayer(); });
+vid.addEventListener('click', toggle);
+vid.addEventListener('play', () => { setPP(); showUi(); }); vid.addEventListener('pause', () => { setPP(); showUi(); });
+$('#pp').onclick = toggle; $('#pb').onclick = () => closePlayer(); $('#pf').onclick = () => api.fullscreen();
+$('#seek').oninput = (e) => { if (vid.duration) vid.currentTime = e.target.value / 1000 * vid.duration; };
+setPP();
+$('#pcc').onclick = () => { const t = vid.querySelector('track'); if (!t) return; const on = t.track.mode !== 'showing'; t.track.mode = on ? 'showing' : 'hidden'; $('#pcc').classList.toggle('on', on); };
+$('#seek').addEventListener('mousemove', (e) => {
+  if (!vid.duration) return; const r = e.currentTarget.getBoundingClientRect(), x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), t = x * vid.duration, th = $('#thumb');
+  th.hidden = false; th.style.left = Math.min(r.width - 96, Math.max(96, x * r.width)) + 'px'; $('#thumb span').textContent = fmt(t);
+  if (tv.src !== vid.src) tv.src = vid.src; tv.currentTime = t;
+});
+tv.addEventListener('seeked', () => { const c = $('#thumb canvas'); c.getContext('2d').drawImage(tv, 0, 0, c.width, c.height); });
+$('#seek').addEventListener('mouseleave', () => { $('#thumb').hidden = true; });
+
+/* ---------- Einstellungen ---------- */
+function panel() {
+  const pr = CFG.player || 'auto';
+  $('#panel').innerHTML = `<div class="ph"><h3>Einstellungen</h3></div>
+  <div class="set"><b>Medienordner</b><button class="btn" id="s-dir">${ic('folder')}Ändern</button><p>Hier liegen deine Filme.</p><code>${esc(CFG.mediaRoot)}</code></div>
+  <div class="set"><b>Wiedergabe</b><div class="seg"><button data-pl="auto" aria-pressed="${pr === 'auto'}">Eingebaut</button><button data-pl="extern" aria-pressed="${pr === 'extern'}">mpv / VLC</button></div><p>MP4 und WebM laufen im Fenster, andere Formate öffnen in mpv oder VLC.</p></div>
+  <div class="set"><b>Eigene Reihen</b><button class="btn" id="s-ser">${ic('folder')}Ordner öffnen</button><p>Neue Reihen sind JSON-Dateien, Vorlage siehe <code>_vorlage.json</code>.</p></div>
+  <div class="set"><b>Filmdaten (TMDB)</b><input id="s-key" class="in" type="password" placeholder="API-Schlüssel" value="${esc(CFG.tmdbKey || '')}"><p>Holt Plakat, Beschreibung und Besetzung im Reihen-Editor. Kostenloser Schlüssel unter themoviedb.org. Diese App nutzt die TMDB-API, wird aber von TMDB nicht unterstützt oder zertifiziert.</p></div>
+  <div class="set"><b>Automatische Untertitel</b><span class="stat">${HAS_WHISPER ? 'Bereit' : 'Nicht installiert'}</span><p>${HAS_WHISPER ? 'Whisper erzeugt Untertitel aus der Tonspur. Starte sie auf der Filmseite.' : 'Installiere Whisper (<code>pip install openai-whisper</code>, braucht ffmpeg), dann erscheint auf der Filmseite ein Button.'}</p></div>
+  <div class="set"><b>Reihe importieren</b><button class="btn" data-act="import">Datei wählen</button><p>Reihen von Freunden, ohne Filmdateien.</p></div>
+  <div class="pf"><button class="btn pri" id="s-ok">Fertig</button></div>`;
+  $('#s-dir').onclick = async () => { const d = await api.pickFolder(); if (d) { CFG = await api.setCfg({ mediaRoot: d }); LIB = await api.lib(); panel(); render(); } };
+  $('#panel').querySelectorAll('[data-pl]').forEach((b) => (b.onclick = async () => { CFG = await api.setCfg({ player: b.dataset.pl }); panel(); }));
+  $('#s-ser').onclick = () => api.openUserSeries();
+  $('#s-key').onchange = async (e) => { CFG = await api.setCfg({ tmdbKey: e.target.value.trim() }); };
+  $('#s-ok').onclick = () => $('#panel').close();
+  if (!$('#panel').open) $('#panel').showModal();
+  $('#s-ok').focus();
+}
+
+/* ---------- Eingaben ---------- */
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-series],[data-film],[data-act],[data-play]'); if (!b) return;
+  if (b.dataset.series) nav('series', b.dataset.series);
+  else if (b.dataset.film) { const [s, f] = b.dataset.film.split('|'); nav('film', s, f); }
+  else if (b.dataset.play) { const [s, f, how] = b.dataset.play.split('|'); playFilm(s, f, how); }
+  else if (b.dataset.act === 'home') home();
+  else if (b.dataset.act === 'list' || b.dataset.act === 'all') { stack = []; cur = { v: b.dataset.act }; render(); }
+  else if (b.dataset.act === 'settings') panel();
+});
+$('#panel').addEventListener('click', (e) => { if (e.target === $('#panel')) $('#panel').close(); });
+$('#q').addEventListener('input', (e) => {
+  const v = e.target.value;
+  if (!v.trim()) { if (cur.v === 'search') { cur = stack.pop() || { v: 'home' }; render(); $('#q').focus(); } return; }
+  if (cur.v !== 'search') stack.push(cur);
+  cur = { v: 'search', a: v }; render(); $('#q').value = v;
+});
+function moveFocus(k) {
+  const dlg = $('#panel').open, root = dlg ? '#panel' : '#view,#top';
+  const set = [...document.querySelectorAll(root.split(',').map((r) => `${r} .card,${r} .btn,${r} .crumb,${r} .seg button,${r} nav button,${r} .brand,${r} .icon`).join(',') + (dlg ? '' : ',#q'))].filter((e) => e.offsetParent && !e.disabled);
+  const a = document.activeElement; if (!set.includes(a)) { set[0] && set[0].focus(); return; }
+  const r = a.getBoundingClientRect(), x0 = r.x + r.width / 2, y0 = r.y + r.height / 2; let best, bd = 1e12;
+  for (const e of set) {
+    if (e === a) continue; const q = e.getBoundingClientRect(), x = q.x + q.width / 2 - x0, y = q.y + q.height / 2 - y0;
+    const ok = k === 'ArrowRight' ? x > 8 && Math.abs(y) < Math.abs(x) * 1.6 + r.height / 2 : k === 'ArrowLeft' ? x < -8 && Math.abs(y) < Math.abs(x) * 1.6 + r.height / 2 : k === 'ArrowDown' ? y > 8 && Math.abs(x) < Math.abs(y) * 1.6 + r.width / 2 : y < -8 && Math.abs(x) < Math.abs(y) * 1.6 + r.width / 2;
+    if (!ok) continue; const d = x * x + y * y; if (d < bd) { bd = d; best = e; }
+  }
+  if (best) { best.focus(); best.scrollIntoView({ block: 'nearest' }); }
+}
+document.addEventListener('keydown', (e) => {
+  if (!pl.hidden) {
+    if (e.key === 'Escape' || e.key === 'Backspace') closePlayer();
+    else if (e.key === ' ') { toggle(); e.preventDefault(); }
+    else if (e.key === 'ArrowRight') { vid.currentTime += 10; showUi(); } else if (e.key === 'ArrowLeft') { vid.currentTime -= 10; showUi(); }
+    else if (e.key.toLowerCase() === 'c') $('#pcc').click();
+    else if (e.key.toLowerCase() === 'f' || e.key === 'F11') api.fullscreen();
+    return;
+  }
+  if (e.key === 'F11') { api.fullscreen(); return; }
+  if ($('#editor').open) return;
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && document.activeElement !== $('#q')) { if (e.key === 'Escape') document.activeElement.blur(); return; }
+  const inInput = document.activeElement === $('#q');
+  if (e.key === 'Escape') { if ($('#panel').open) return; if (inInput) { $('#q').value = ''; $('#q').blur(); } back(); return; }
+  if (e.key === 'Backspace' && !inInput) { back(); return; }
+  if (e.key === '/' && !inInput && !$('#panel').open) { $('#q').focus(); e.preventDefault(); return; }
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+    if (inInput && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return;
+    e.preventDefault(); moveFocus(e.key);
+  }
+});
+
+/* ---------- Start ---------- */
+window.__fm = { lib: () => LIB, reload: async () => { LIB = await api.lib(); await checkNew(); render(); }, meta: () => meta, saveMeta, groups: () => NEW, ignore: ignoreNew };
+const poll = async () => { if (await checkNew() && cur.v === 'home' && !document.querySelector('dialog[open]') && pl.hidden) render(); };
+setInterval(poll, 20000); addEventListener('focus', poll);
+window.__nav = (v, a, b) => { cur = { v: v === 'series' && !a ? 'list' : v, a, b }; render(); };
+window.__play = (s, f) => playFilm(s, f, 'start');
+(async () => { CFG = await api.cfg(); LIB = await api.lib(); HAS_WHISPER = await api.hasWhisper(); await checkNew(); render(); })();
+})();
