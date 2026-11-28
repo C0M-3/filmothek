@@ -128,28 +128,72 @@
   };
   const ic = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${IC[n]}</svg>`;
   document.querySelectorAll('[data-i]').forEach((e) => e.insertAdjacentHTML('afterbegin', ic(e.dataset.i)));
-  let LIB = [], CFG = {}, stack = [], cur = { v: 'home' }, prog = {};
-  try { prog = JSON.parse(localStorage.getItem('prog') || '{}'); } catch { }
-  const saveProg = () => { try { localStorage.setItem('prog', JSON.stringify(prog)); } catch { } };
-  let meta = {}; try { meta = JSON.parse(localStorage.getItem('meta') || '{}'); } catch { }
-  const saveMeta = () => { try { localStorage.setItem('meta', JSON.stringify(meta)); } catch { } };
+  let LIB = [], CFG = {}, stack = [], cur = { v: 'home' }, storageReadProblem = false, storageWarningShown = false;
+  const readStoredObject = (key) => {
+    try {
+      const value = JSON.parse(localStorage.getItem(key) || '{}');
+      if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+      console.error(`Lokale Daten "${key}" haben ein ungültiges Format.`);
+      storageReadProblem = true;
+    } catch (error) { console.error(`Lokale Daten "${key}" konnten nicht gelesen werden:`, error); storageReadProblem = true; }
+    return {};
+  };
+  const readStoredArray = (key) => {
+    try {
+      const value = JSON.parse(localStorage.getItem(key) || '[]');
+      if (Array.isArray(value)) return value;
+      console.error(`Lokale Daten "${key}" haben ein ungültiges Format.`);
+      storageReadProblem = true;
+    } catch (error) { console.error(`Lokale Daten "${key}" konnten nicht gelesen werden:`, error); storageReadProblem = true; }
+    return [];
+  };
+  let prog = readStoredObject('prog');
+  let meta = readStoredObject('meta');
+  function reportStorageFailure(key, error) {
+    console.error(`Lokale Daten "${key}" konnten nicht gespeichert werden:`, error);
+    if (storageWarningShown) return;
+    storageWarningShown = true;
+    toast('Lokale App-Daten konnten nicht gespeichert werden. Prüfe Speicherplatz und App-Berechtigungen.', 'error');
+  }
+  const saveLocal = (key, value) => {
+    try { localStorage.setItem(key, JSON.stringify(value)); }
+    catch (error) { reportStorageFailure(key, error); }
+  };
+  const saveProg = () => saveLocal('prog', prog);
+  const saveMeta = () => saveLocal('meta', meta);
   let HAS_WHISPER = false, NEW = [];
   let mvQuery = '', mvResults = [], mvLoading = false, mvError = '', mvTotal = 0, mvOffset = 0, mvSelected = null, mvDownloadActive = false, mvRequest = 0;
   async function checkNew() {
-    let ign = []; try { ign = JSON.parse(localStorage.getItem('ign') || '[]'); } catch { }
+    const ign = readStoredArray('ign');
     const files = (await api.scan()).filter((p) => !ign.includes(p)), g = {};
     for (const p of files) { const parts = p.split(/[\\/]/), d = parts.length > 1 ? parts[0] : ''; (g[d] = g[d] || []).push(p); }
     const nw = Object.entries(g).map(([dir, files]) => ({ dir, files })), changed = JSON.stringify(nw) !== JSON.stringify(NEW); NEW = nw; return changed;
   }
   async function ignoreNew(i) {
-    let ign = []; try { ign = JSON.parse(localStorage.getItem('ign') || '[]'); } catch { }
-    try { localStorage.setItem('ign', JSON.stringify([...ign, ...NEW[i].files])); } catch { }
+    saveLocal('ign', [...readStoredArray('ign'), ...NEW[i].files]);
     await checkNew(); render();
   }
   const fmt = (s) => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
   const all = () => LIB.flatMap((s) => (s.gruppen || []).flatMap((g) => (g.filme || []).map((f) => ({ f, s }))));
   const get = (sid, fid) => all().find((x) => x.s.id === sid && x.f.id === fid);
   const filmKey = (sid, fid) => `${sid}/${fid}`;
+  const progressFor = (s, f) => prog[filmKey(s.id, f.id)];
+  function migrateProgress() {
+    const owners = new Map();
+    for (const { s, f } of all()) {
+      const owner = owners.get(f.id);
+      if (owner) owner.count++;
+      else owners.set(f.id, { s, f, count: 1 });
+    }
+    let changed = false;
+    for (const [id, owner] of owners) {
+      if (owner.count !== 1 || !Object.prototype.hasOwnProperty.call(prog, id)) continue;
+      const key = filmKey(owner.s.id, owner.f.id);
+      if (!Object.prototype.hasOwnProperty.call(prog, key)) prog[key] = prog[id];
+      delete prog[id]; changed = true;
+    }
+    if (changed) saveProg();
+  }
   const filmTags = (s, f) => (meta[filmKey(s.id, f.id)] || {}).tags || [];
   const parseTags = (value) => {
     const seen = new Set();
@@ -159,7 +203,7 @@
       seen.add(key); return true;
     });
   };
-  const resumable = (f) => { const p = prog[f.id]; return f.vorhanden && p && p.d && p.t > 10 && p.t < p.d * .95 ? p : null; };
+  const resumable = (f, s) => { const p = progressFor(s, f); return f.vorhanden && p && p.d && p.t > 10 && p.t < p.d * .95 ? p : null; };
 
   /* ---------- Bausteine ---------- */
   const poster = (title, url, extra = '') => `<div class="poster"${url ? ` style="background-image:url('${url}')"` : ''}>${url ? '' : `<b>${esc(title)}</b>`}${extra}</div>`;
@@ -208,7 +252,7 @@
     document.documentElement.style.setProperty('--acc-ink', luminance > .42 ? '#15202b' : '#fff');
   }
   const card = (f, s) => {
-    const p = resumable(f), pct = p ? p.t / p.d * 100 : 0;
+    const p = resumable(f, s), pct = p ? p.t / p.d * 100 : 0;
     return `<button class="card${f.vorhanden ? '' : ' off'}" data-film="${esc(s.id)}|${esc(f.id)}" style="--c:${f.farbe || s.farbe}">
     ${poster(f.titel, f.posterUrl, (f.vorhanden ? '' : '<i>Datei fehlt</i>') + (pct ? `<u style="width:${pct}%"></u>` : ''))}
     <span class="t">${esc(f.titel)}</span><span class="y">${p ? `noch ${Math.max(1, Math.round((p.d - p.t) / 60))} Min.` : esc(f.jahr || '')}</span></button>`;
@@ -233,30 +277,32 @@
     </aside>`;
   };
   const newBar = () => NEW.map((g, i) => `<div class="bar"><span><b>${g.files.length} neue ${g.files.length === 1 ? 'Datei' : 'Dateien'}</b> in ${g.dir ? '„' + esc(g.dir) + '“' : 'deinem Medienordner'} gefunden</span><span><button class="btn sm pri" data-newgrp="${i}">Hinzufügen</button> <button class="btn sm ghost" data-ign="${i}">Ignorieren</button></span></div>`).join('');
+  const emptyLibrary = () => `<div class="empty-library"><h1>Noch keine Reihen</h1><p class="sub">Erstelle eine Reihe oder importiere eine vorhandene Datei.</p><div class="acts"><button class="btn pri" data-act="new">${ic('plus')}Neue Reihe erstellen</button><button class="btn" data-act="import">Reihe importieren</button></div></div>`;
   const heroFilm = (f, s) => {
-    const p = resumable(f), k = `${esc(s.id)}|${esc(f.id)}`, banner = f.bannerUrl || s.bannerUrl;
+    const p = resumable(f, s), k = `${esc(s.id)}|${esc(f.id)}`, banner = f.bannerUrl || s.bannerUrl;
     return `<section class="hero${banner ? ' has-banner' : ''}" ${bannerTheme(s, banner)} style="--c:${f.farbe || s.farbe}">${banner ? bannerImage(banner) : f.posterUrl ? `<div class="hbg" style="background-image:url('${f.posterUrl}')"></div>` : ''}<div class="hin pad"><div class="htx"><h1>${esc(f.titel)}</h1><p class="meta">${esc([f.jahr, s.titel].filter(Boolean).join(', '))}</p><p class="hd">${esc(f.beschreibung || '')}</p>
   <div class="acts"><button class="btn pri lg" data-play="${k}|${p ? 'resume' : 'start'}">${ic('play')}${p ? 'Fortsetzen bei ' + fmt(p.t) : 'Jetzt ansehen'}</button><button class="btn ghost lg" data-film="${k}">Mehr Infos</button></div></div>${poster(f.titel, f.posterUrl)}</div></section><!--/hero-->`;
   };
   const vHome = () => {
-    const cont = all().filter(({ f }) => resumable(f)).sort((a, b) => prog[b.f.id].ts - prog[a.f.id].ts);
+    const cont = all().filter(({ f, s }) => resumable(f, s)).sort((a, b) => progressFor(b.s, b.f).ts - progressFor(a.s, a.f).ts);
     const hf = cont[0] || all().find(({ f }) => f.vorhanden);
     return (hf ? heroFilm(hf.f, hf.s) : '') + newBar() + (cont.length ? sect('Weiter ansehen', cont.map(({ f, s }) => card(f, s)).join('')) : '') +
-      (LIB.length ? sect('Reihen', LIB.map(seriesCard).join('')) : '<h1>Noch keine Reihen</h1><p class="sub empty">Lege JSON-Dateien im Reihen-Ordner ab. Du erreichst ihn über die Einstellungen.</p>');
+      (LIB.length ? sect('Reihen', LIB.map(seriesCard).join('')) : emptyLibrary());
   };
-  const vList = () => `<header class="head lh"><h1>Reihen</h1><button class="btn" data-act="import">Reihe importieren</button></header><div class="grid">${LIB.map(seriesCard).join('')}</div>`;
+  const vList = () => LIB.length ? `<header class="head lh"><h1>Reihen</h1><button class="btn" data-act="import">Reihe importieren</button></header><div class="grid">${LIB.map(seriesCard).join('')}</div>` : emptyLibrary();
   const vSeries = (id) => {
     const s = LIB.find((x) => x.id === id); if (!s) return vHome();
     return `<section class="hero short${s.bannerUrl ? ' has-banner' : ''}" ${bannerTheme(s, s.bannerUrl)} style="--c:${s.farbe}">${bannerImage(s.bannerUrl)}<div class="hin pad"><div class="htx"><h1>${esc(s.titel)}</h1>${s.untertitel ? `<p class="meta">${esc(s.untertitel)}</p>` : ''}${s.beschreibung ? `<p class="hd">${esc(s.beschreibung)}</p>` : ''}<div class="acts"><button class="btn ghost" data-act="edit" data-id="${esc(s.id)}">${ic('edit')}Reihe bearbeiten</button><button class="btn ghost" data-act="export" data-id="${esc(s.id)}">${ic('share')}Reihe teilen</button></div></div></div></section><!--/hero-->` +
       (s.gruppen || []).map((g) => sect(g.titel, (g.filme || []).map((f) => card(f, s)).join(''), (g.filme || []).length)).join('');
   };
   const vFilm = (sid, fid) => {
-    const r = get(sid, fid); if (!r) return vHome(); const { f, s } = r, p = resumable(f), k = `${esc(sid)}|${esc(fid)}`;
+    const r = get(sid, fid); if (!r) return vHome(); const { f, s } = r, p = resumable(f, s), k = `${esc(sid)}|${esc(fid)}`;
     const banner = f.bannerUrl || s.bannerUrl;
     const watchlisted = !!(meta[filmKey(sid, fid)] || {}).watchlist;
     const facts = [['Jahr', f.jahr], ['Besetzung', f.besetzung], ['Reihe', s.titel]].filter((x) => x[1]).map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('');
+    const backButton = stack.length ? '<button class="crumb" data-act="back">Zurück</button>' : '';
     return `${banner ? `<section class="hero film-banner has-banner" ${bannerTheme(s, banner)} style="--c:${f.farbe || s.farbe}">${bannerImage(banner)}</section><!--/hero-->` : ''}<div class="detail" ${bannerTheme(s, banner)} style="--c:${f.farbe || s.farbe}">${poster(f.titel, f.posterUrl)}
-  <div class="film-info"><button class="crumb" data-series="${esc(sid)}">${ic('back').replace('<svg', '<svg style="width:14px;height:14px;vertical-align:-2px"')} ${esc(s.titel)}</button>
+  <div class="film-info"><div class="film-crumbs">${backButton}<button class="crumb" data-series="${esc(sid)}">${ic('back').replace('<svg', '<svg style="width:14px;height:14px;vertical-align:-2px"')} ${esc(s.titel)}</button></div>
   <h1>${esc(f.titel)}</h1><dl>${facts}</dl><p class="desc">${esc(f.beschreibung || '')}</p>
   <div class="acts">${!f.vorhanden ? `<button class="btn pri" disabled>${ic('play')}Abspielen</button>` : p
         ? `<button class="btn pri" data-play="${k}|resume">${ic('play')}Fortsetzen bei ${fmt(p.t)}</button><button class="btn" data-play="${k}|start">${ic('replay')}Von vorn</button>`
@@ -308,7 +354,8 @@
     $('#view').innerHTML = hero + `<div class="pad body">${rest}</div>`;
     applyBannerAccent();
     $('#view').scrollTop = 0;
-    const on = v === 'series' || v === 'film' ? 'list' : v;
+    const activeView = v === 'film' ? stack[stack.length - 1]?.v : v;
+    const on = activeView === 'series' ? 'list' : activeView === 'search' ? '' : activeView;
     document.querySelectorAll('#top nav button').forEach((b) => b.classList.toggle('on', b.dataset.n === on));
     if (v !== 'search') $('#q').value = '';
   }
@@ -321,7 +368,15 @@
     if (!$('#player').hidden) { closePlayer(); return; }
     if (stack.length) { cur = stack.pop(); render(); }
   }
-  function toast(t, kind = '') { const e = $('#toast'); e.textContent = t; e.dataset.kind = kind; e.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => (e.hidden = true), 4500); }
+  function toast(t, kind = '', duration = 4500) {
+    const e = $('#toast'); e.textContent = t; e.dataset.kind = kind; e.hidden = false;
+    if (e.showPopover && !e.matches(':popover-open')) e.showPopover();
+    clearTimeout(toast.t);
+    if (duration > 0) toast.t = setTimeout(() => {
+      if (e.hidePopover && e.matches(':popover-open')) e.hidePopover();
+      e.hidden = true;
+    }, duration);
+  }
   window.toast = toast;
   async function searchMediathek(query = mvQuery, offset = 0) {
     mvQuery = String(query || '').trim();
@@ -382,7 +437,7 @@
       status.hidden = true;
       $('#mediathek-dialog').close(); mvSelected = null;
       toast(`„${title}“ wurde heruntergeladen und zur Filmothek hinzugefügt.`, 'success');
-      await __fm.reload(); __nav('film', result.seriesId, result.filmId);
+      await __fm.reload(); nav('film', result.seriesId, result.filmId);
     } else if (result.cancelled) {
       status.hidden = false; status.removeAttribute('data-kind');
       $('#mediathek-download-text').textContent = 'Download abgebrochen.';
@@ -452,7 +507,8 @@
   const setPP = () => { $('#pp').innerHTML = ic(vid.paused ? 'play' : 'pause'); };
   function save() {
     if (!playing || !vid.duration) return;
-    if (vid.currentTime > vid.duration * .95) delete prog[playing.id]; else prog[playing.id] = { t: vid.currentTime, d: vid.duration, ts: Date.now() };
+    const key = filmKey(playingSeries.id, playing.id);
+    if (vid.currentTime > vid.duration * .95) delete prog[key]; else prog[key] = { t: vid.currentTime, d: vid.duration, ts: Date.now() };
     saveProg();
   }
   async function external(f) {
@@ -467,7 +523,7 @@
       external(f); return;
     }
     playing = f; playingSeries = r.s; $('#nextup').hidden = true; pl.hidden = false; $('#ptitle').textContent = f.titel; vid.src = f.url;
-    const p = prog[f.id];
+    const p = progressFor(r.s, f);
     vid.onloadedmetadata = () => { if (how === 'resume' && p) vid.currentTime = p.t; vid.play(); };
     vid.onerror = () => { closePlayer(true); external(f); };
     loadSubs(f); await api.fullscreen(true); showUi();
@@ -493,7 +549,7 @@
   vid.addEventListener('ended', () => {
     if (!playing) return;
     const next = nextInSeries(playing);
-    delete prog[playing.id]; saveProg();
+    delete prog[filmKey(playingSeries.id, playing.id)]; saveProg();
     if (!next) { closePlayer(); return; }
     $('#nextup-title').textContent = next.titel;
     $('#nextup-series').textContent = `Weiter in „${playingSeries.titel}“`;
@@ -528,7 +584,7 @@
   <div class="set"><b>Medienordner</b><button class="btn" id="s-dir">${ic('folder')}Ändern</button><p>Hier liegen deine Filme.</p><code>${esc(CFG.mediaRoot)}</code></div>
   <div class="set"><b>Wiedergabe</b><div class="seg"><button data-pl="auto" aria-pressed="${pr === 'auto'}">Eingebaut</button><button data-pl="extern" aria-pressed="${pr === 'extern'}">mpv / VLC</button></div><p>MP4 und WebM laufen im Fenster, andere Formate öffnen in mpv oder VLC.</p></div>
   <div class="set"><b>Eigene Reihen</b><button class="btn" id="s-ser">${ic('folder')}Ordner öffnen</button><p>Neue Reihen sind JSON-Dateien, Vorlage siehe <code>_vorlage.json</code>.</p></div>
-  <div class="set"><b>Filmdaten (TMDB)</b><input id="s-key" class="in" type="password" placeholder="API-Schlüssel" value="${esc(CFG.tmdbKey || '')}"><p>Holt Plakat, Beschreibung und Besetzung im Reihen-Editor. Kostenloser Schlüssel unter themoviedb.org. Diese App nutzt die TMDB-API, wird aber von TMDB nicht unterstützt oder zertifiziert.</p></div>
+  <div class="set"><b>Filmdaten (TMDB)</b><input id="s-key" class="in" type="password" placeholder="API-Schlüssel oder Read Access Token" value="${esc(CFG.tmdbKey || '')}"><p>Im Reihen-Editor kannst du Infos sowie fehlende Plakate und Banner laden. Kostenloser Schlüssel unter themoviedb.org. Diese App nutzt die TMDB-API, wird aber von TMDB nicht unterstützt oder zertifiziert.</p></div>
   <div class="set"><b>Automatische Untertitel</b><span class="stat">${HAS_WHISPER ? 'Bereit' : 'Nicht installiert'}</span><p>${HAS_WHISPER ? 'Whisper erzeugt Untertitel aus der Tonspur. Starte sie auf der Filmseite.' : 'Installiere Whisper (<code>pip install openai-whisper</code>, braucht ffmpeg), dann erscheint auf der Filmseite ein Button.'}</p></div>
   <div class="set"><b>Reihe importieren</b><button class="btn" data-act="import">Datei wählen</button><p>Reihen von Freunden, ohne Filmdateien.</p></div>
   <div class="pf"><button class="btn pri" id="s-ok">Fertig</button></div>`;
@@ -537,7 +593,13 @@
     $('#s-theme').onchange = async (e) => { CFG = await api.setCfg({ theme: e.target.value }); applyGlobalTheme(); };
     $('#s-accent').onchange = async (e) => { CFG = await api.setCfg({ accent: e.target.value }); applyGlobalTheme(); render(); };
     $('#s-ser').onclick = () => api.openUserSeries();
-    $('#s-key').onchange = async (e) => { CFG = await api.setCfg({ tmdbKey: e.target.value.trim() }); };
+    $('#s-key').onchange = async (e) => {
+      try { CFG = await api.setCfg({ tmdbKey: e.target.value.trim() }); toast('TMDB-Einstellung gespeichert.', 'success'); }
+      catch (error) {
+        console.error('TMDB-Einstellung konnte nicht gespeichert werden:', error);
+        toast(`TMDB-Einstellung konnte nicht gespeichert werden: ${error.message || error}`, 'error');
+      }
+    };
     $('#s-ok').onclick = () => $('#panel').close();
     if (!$('#panel').open) $('#panel').showModal();
     $('#s-ok').focus();
@@ -549,6 +611,7 @@
     if (b.dataset.series) nav('series', b.dataset.series);
     else if (b.dataset.film) { const [s, f] = b.dataset.film.split('|'); nav('film', s, f); }
     else if (b.dataset.play) { const [s, f, how] = b.dataset.play.split('|'); playFilm(s, f, how); }
+    else if (b.dataset.act === 'back') back();
     else if (b.dataset.act === 'home') home();
     else if (b.dataset.act === 'watchlist' && b.dataset.k) {
       const [sid, fid] = b.dataset.k.split('|'), key = filmKey(sid, fid), entry = meta[key] || {};
@@ -593,7 +656,7 @@
     if (e.key === 'F11') { api.fullscreen(); return; }
     if ($('#editor').open || $('#mediathek-dialog').open) return;
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && document.activeElement !== $('#q')) { if (e.key === 'Escape') document.activeElement.blur(); return; }
-    if (e.key === 'Backspace' && document.activeElement.isContentEditable) return;
+    if (document.activeElement.isContentEditable) { if (e.key === 'Escape') document.activeElement.blur(); return; }
     const inInput = document.activeElement === $('#q');
     if (e.key === 'Escape') { if ($('#panel').open) return; if (inInput) { $('#q').value = ''; $('#q').blur(); } back(); return; }
     if (e.key === 'Backspace' && !inInput) { back(); return; }
@@ -605,10 +668,14 @@
   });
 
   /* ---------- Start ---------- */
-  window.__fm = { lib: () => LIB, reload: async () => { LIB = await api.lib(); await checkNew(); render(); }, meta: () => meta, saveMeta, groups: () => NEW, ignore: ignoreNew, renderMarkdown, noteToMarkdown, parseTags };
+  window.__fm = { lib: () => LIB, reload: async () => { LIB = await api.lib(); migrateProgress(); await checkNew(); render(); }, meta: () => meta, saveMeta, groups: () => NEW, ignore: ignoreNew, renderMarkdown, noteToMarkdown, parseTags };
   const poll = async () => { if (await checkNew() && cur.v === 'home' && !document.querySelector('dialog[open]') && pl.hidden) render(); };
   setInterval(poll, 20000); addEventListener('focus', poll);
   window.__nav = (v, a, b) => { cur = { v: v === 'series' && !a ? 'list' : v, a, b }; render(); };
   window.__play = (s, f) => playFilm(s, f, 'start');
-  (async () => { CFG = await api.cfg(); applyGlobalTheme(); LIB = await api.lib(); HAS_WHISPER = await api.hasWhisper(); await checkNew(); render(); })();
+  (async () => {
+    CFG = await api.cfg(); applyGlobalTheme(); LIB = await api.lib(); migrateProgress();
+    HAS_WHISPER = await api.hasWhisper(); await checkNew(); render();
+    if (storageReadProblem) toast('Einige lokale App-Daten waren ungültig und werden ohne sie geladen.', 'error');
+  })();
 })();

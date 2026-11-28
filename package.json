@@ -21,12 +21,15 @@
     "appId": "de.filmothek.app",
     "productName": "Filmothek",
     "directories": { "output": "dist", "buildResources": "build" },
-    "files": ["main.js", "preload.js", "renderer/**/*", "reihen/**/*", "package.json"],
+    "files": ["main.js", "preload.js", "renderer/**/*", "reihen/**/*", "build/**/*", "package.json"],
     "linux": {
       "target": ["AppImage"],
       "category": "AudioVideo",
       "icon": "build/icon.png",
       "executableArgs": ["--no-sandbox"]
+    },
+    "win": {
+      "icon": "build/icon.ico"
     },
     "artifactName": "Filmothek-${version}.${ext}"
   }

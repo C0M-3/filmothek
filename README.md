@@ -168,7 +168,7 @@ Banner sind optionale, breite Bilder im Medienordner. Das Reihenbanner erscheint
 
 **MediathekViewWeb.** Die Suche fragt die öffentliche MediathekViewWeb-Schnittstelle ab; dafür ist eine Internetverbindung erforderlich. Direkte Videodateien können in den Filmothek-Medienordner geladen und einer Reihe hinzugefügt werden. HLS/M3U8-Streams werden nicht unterstützt.
 
-**TMDB-Filmdaten.** Kostenlosen API-Schlüssel auf themoviedb.org erstellen und in den Einstellungen eintragen. Im Reihen-Editor lädt „Infos laden“ Plakat, Beschreibung, Jahr und Besetzung. Diese App nutzt die TMDB-API, wird aber von TMDB nicht unterstützt oder zertifiziert.
+**TMDB-Filmdaten.** Einen API-Schlüssel oder Read Access Token auf themoviedb.org erstellen und in den Einstellungen eintragen. Im Reihen-Editor kann für „Infos & Bilder laden“ ein eigener TMDB-Suchbegriff eingegeben werden; bleibt das Feld leer, wird der Filmtitel verwendet. TV-Folgen lassen sich über den Seriennamen oder direkt über ihren TMDB-Link suchen. Geladen werden Beschreibung, Jahr, Besetzung sowie verfügbare Plakate und Banner. Bei erfolgloser Suche probiert Filmothek es zusätzlich ohne Jahr und mit einem gekürzten Titel. Weicht der gefundene Titel oder das Jahr von der Suche ab, wird vor dem Übernehmen nachgefragt. Vorhandene Bilder werden nur nach Bestätigung durch neue TMDB-Bilder ersetzt; wenn TMDB kein neues Bild findet, bleibt das vorhandene erhalten. Bereits gepflegte Textangaben bleiben erhalten. Die Suche wird bewusst manuell ausgelöst, damit nicht automatisch ein falsches Bild zugeordnet wird. Diese App nutzt die TMDB-API, wird aber von TMDB nicht unterstützt oder zertifiziert.
 
 **Untertitel aus der Tonspur.** Braucht [Whisper](https://github.com/openai/whisper) im `PATH` und ffmpeg:
 

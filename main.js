@@ -86,6 +86,7 @@ function createWindow() {
   Menu.setApplicationMenu(null);
   win = new BrowserWindow({
     width: 1360, height: 840, minWidth: 900, minHeight: 600, backgroundColor: '#15171c', title: 'Filmothek', autoHideMenuBar: true,
+    icon: path.join(__dirname, 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
   });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
@@ -386,27 +387,177 @@ ipcMain.handle('exportSeries', async (_, id) => {
 ipcMain.handle('importSeries', async () => {
   const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Filmothek-Reihe', extensions: ['json'] }] });
   if (r.canceled) return null;
+  let contents;
   try {
-    const s = JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8')); if (!s.id || !s.titel || !Array.isArray(s.gruppen)) throw 0;
-    s.id = safeId(s.id); s.cover = rel(s.cover); s.banner = rel(s.banner);
-    for (const g of s.gruppen) for (const f of g.filme || []) { f.datei = rel(f.datei); f.poster = rel(f.poster); f.banner = rel(f.banner); }
-    fs.mkdirSync(userSeriesDir(), { recursive: true }); fs.writeFileSync(path.join(userSeriesDir(), s.id + '.json'), JSON.stringify(s, null, 2)); return s.id;
-  } catch { return { error: true }; }
+    contents = fs.readFileSync(r.filePaths[0], 'utf8');
+  } catch (error) {
+    console.error('Reihendatei konnte nicht gelesen werden:', error);
+    return { error: 'read' };
+  }
+  let s;
+  try { s = JSON.parse(contents); }
+  catch (error) {
+    console.error('Reihendatei enthält ungültiges JSON:', error);
+    return { error: 'invalid-json' };
+  }
+  if (!s || typeof s !== 'object' || typeof s.id !== 'string' || !s.id.trim() ||
+      typeof s.titel !== 'string' || !s.titel.trim() || !Array.isArray(s.gruppen) ||
+      s.gruppen.some((g) => !g || typeof g !== 'object' || Array.isArray(g) || typeof g.titel !== 'string' ||
+        (g.filme !== undefined && !Array.isArray(g.filme)) ||
+        (g.filme || []).some((f) => !f || typeof f !== 'object' || Array.isArray(f) ||
+          typeof f.id !== 'string' || typeof f.titel !== 'string' ||
+          ['datei', 'poster', 'banner'].some((key) => f[key] != null && typeof f[key] !== 'string'))) ||
+      ['cover', 'banner'].some((key) => s[key] != null && typeof s[key] !== 'string')) {
+    return { error: 'invalid-series' };
+  }
+  s.id = safeId(s.id); s.cover = rel(s.cover); s.banner = rel(s.banner);
+  for (const g of s.gruppen) for (const f of g.filme || []) { f.datei = rel(f.datei); f.poster = rel(f.poster); f.banner = rel(f.banner); }
+  try {
+    fs.mkdirSync(userSeriesDir(), { recursive: true });
+    fs.writeFileSync(path.join(userSeriesDir(), s.id + '.json'), JSON.stringify(s, null, 2));
+    return s.id;
+  } catch (error) {
+    console.error('Importierte Reihe konnte nicht gespeichert werden:', error);
+    return { error: 'write' };
+  }
 });
 
 /* ---- Filmdaten (TMDB) ---- */
-ipcMain.handle('tmdb', async (_, { q, year }) => {
-  const key = cfg.tmdbKey; if (!key) return { error: 'key' };
-  const bearer = key.startsWith('eyJ'), H = bearer ? { headers: { Authorization: 'Bearer ' + key } } : {}, K = bearer ? '' : '&api_key=' + encodeURIComponent(key);
+ipcMain.handle('tmdb', async (_, { q, year, seriesQuery, includePoster = true, includeBanner = true } = {}) => {
+  const key = String(cfg.tmdbKey || '').trim().replace(/^Bearer\s+/i, '');
+  const directEpisodeQuery = /^https?:\/\/(?:www\.)?themoviedb\.org\/tv\/\d+(?:-[^/]+)?\/season\/\d+\/episode\/\d+/i.test(String(q || '').trim());
+  if (!key) return { error: 'key' };
+  const bearer = key.startsWith('eyJ'), headers = bearer ? { Authorization: `Bearer ${key}` } : {};
   try {
-    const j = async (u) => { const r = await nfetch('https://api.themoviedb.org/3' + u + K, H); if (!r.ok) throw new Error(r.status); return r.json(); };
-    const s = await j('/search/movie?language=de-DE&query=' + encodeURIComponent(q) + (year ? '&year=' + encodeURIComponent(year) : ''));
-    const m = s.results && s.results[0]; if (!m) return { error: 'none' };
-    const c = await j('/movie/' + m.id + '/credits?language=de-DE');
-    let poster = null;
-    if (m.poster_path) { const r = await nfetch('https://image.tmdb.org/t/p/w500' + m.poster_path); const dir = path.join(app.getPath('userData'), 'posters'); fs.mkdirSync(dir, { recursive: true }); poster = path.join(dir, m.id + '.jpg'); fs.writeFileSync(poster, Buffer.from(await r.arrayBuffer())); }
-    return { jahr: (m.release_date || '').slice(0, 4), beschreibung: m.overview, besetzung: (c.cast || []).slice(0, 3).map((x) => x.name).join(', '), poster };
-  } catch { return { error: 'net' }; }
+    const downloadImage = async (imagePath, size, movieId, type) => {
+      try {
+        const extension = path.extname(imagePath).toLowerCase();
+        if (!imagePath.startsWith('/') || imagePath.includes('..') || !IEXT.includes(extension)) throw new Error('TMDB lieferte einen ungültigen Bildpfad.');
+        const response = await nfetch(`https://image.tmdb.org/t/p/${size}${imagePath}`);
+        if (!response.ok) throw new Error(`Bildserver antwortete mit HTTP ${response.status}.`);
+        if (!(response.headers.get('content-type') || '').startsWith('image/')) throw new Error('Bildserver lieferte keine Bilddatei.');
+        const data = Buffer.from(await response.arrayBuffer());
+        if (!data.length) throw new Error('Bilddatei ist leer.');
+        const dir = path.join(app.getPath('userData'), 'posters');
+        await fs.promises.mkdir(dir, { recursive: true });
+        const imagePathOnDisk = path.join(dir, `tmdb-${movieId}-${type}${extension}`);
+        await fs.promises.writeFile(imagePathOnDisk, data);
+        return { path: imagePathOnDisk };
+      } catch (error) {
+        console.error(`TMDB-${type} konnte nicht geladen werden:`, error.message);
+        return { error: type, detail: error.message };
+      }
+    };
+    const request = async (endpoint, params = {}) => {
+      const url = new URL(`https://api.themoviedb.org/3${endpoint}`);
+      url.searchParams.set('language', 'de-DE');
+      if (!bearer) url.searchParams.set('api_key', key);
+      for (const [name, value] of Object.entries(params)) if (value) url.searchParams.set(name, value);
+      const response = await nfetch(url.toString(), { headers });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        const error = new Error(payload?.status_message || `TMDB antwortete mit HTTP ${response.status}.`);
+        error.status = response.status;
+        throw error;
+      }
+      if (!payload) throw new Error('TMDB lieferte eine ungültige Antwort.');
+      return payload;
+    };
+    const title = String(q || '').trim();
+    const searchTerms = [...new Set([
+      title,
+      title.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim(),
+      title.split(/\s+[|–—]\s+|\s+-\s+/)[0].trim(),
+    ].filter(Boolean))];
+    const searchYear = /^\d{4}$/.test(String(year || '')) ? String(year) : '';
+    const normalizeTitle = (value) => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    const episodeReference = (() => {
+      try {
+        const url = new URL(title);
+        if (!['themoviedb.org', 'www.themoviedb.org'].includes(url.hostname)) return null;
+        const match = url.pathname.match(/^\/tv\/(\d+)(?:-[^/]+)?\/season\/(\d+)\/episode\/(\d+)(?:\/|$)/);
+        return match ? { seriesId: match[1], seasonNumber: match[2], episodeNumber: match[3] } : null;
+      } catch { return null; }
+    })();
+    const episodeMetadata = async (show, episode, directEpisode = false) => {
+      const seasonNumber = episode.season_number;
+      const episodeNumber = episode.episode_number;
+      const imageId = `${show.id}-s${seasonNumber}e${episodeNumber}`;
+      const [poster, banner] = await Promise.all([
+        includePoster && show.poster_path ? downloadImage(show.poster_path, 'w500', imageId, 'poster') : null,
+        includeBanner && (episode.still_path || show.backdrop_path) ? downloadImage(episode.still_path || show.backdrop_path, 'w1280', imageId, 'banner') : null,
+      ]);
+      const imageErrors = [poster, banner].filter((image) => image?.error)
+        .map((image) => `${image.error === 'poster' ? 'Plakat' : 'Banner'}: ${image.detail}`);
+      const airDate = episode.air_date || '';
+      return {
+        jahr: airDate.slice(0, 4), beschreibung: episode.overview || show.overview,
+        besetzung: (episode.guest_stars || []).slice(0, 3).map((person) => person.name).join(', '),
+        poster: poster?.path || null, banner: banner?.path || null,
+        matchTitle: episode.name, matchYear: airDate.slice(0, 4), isEpisode: true, directEpisode,
+        imageError: imageErrors.length ? `Bild-Download fehlgeschlagen – ${imageErrors.join('; ')}.` : '',
+      };
+    };
+    const findEpisodeByTitle = async (seriesName) => {
+      if (!seriesName) return null;
+      const search = await request('/search/tv', { query: seriesName, year: searchYear });
+      if (!search.results?.length) return null;
+      const wantedSeries = normalizeTitle(seriesName);
+      const showResult = search.results.find((item) =>
+        normalizeTitle(item.name) === wantedSeries || normalizeTitle(item.original_name) === wantedSeries) || search.results[0];
+      const show = await request(`/tv/${showResult.id}`);
+      const seasons = (show.seasons || []).filter((season) => Number.isInteger(season.season_number));
+      const seasonResults = await Promise.all(seasons.map((season) => request(`/tv/${show.id}/season/${season.season_number}`)));
+      const episodes = seasonResults.flatMap((season) => season.episodes || []);
+      const matchingEpisodes = episodes.filter((episode) => normalizeTitle(episode.name) === normalizeTitle(title));
+      const episode = matchingEpisodes.find((item) => searchYear && item.air_date?.startsWith(searchYear)) || matchingEpisodes[0];
+      return episode ? episodeMetadata(show, episode) : null;
+    };
+    if (episodeReference) {
+      const [show, episode] = await Promise.all([
+        request(`/tv/${episodeReference.seriesId}`),
+        request(`/tv/${episodeReference.seriesId}/season/${episodeReference.seasonNumber}/episode/${episodeReference.episodeNumber}`),
+      ]);
+      return episodeMetadata(show, episode, true);
+    }
+
+    let search, queryUsed = '', searchedWithoutYear = false;
+    for (const term of searchTerms) {
+      search = await request('/search/movie', { query: term, year: searchYear });
+      if (search.results?.length) { queryUsed = term; break; }
+      if (searchYear) {
+        search = await request('/search/movie', { query: term });
+        if (search.results?.length) { queryUsed = term; searchedWithoutYear = true; break; }
+      }
+    }
+    const movie = search?.results?.[0];
+    const movieYear = (movie?.release_date || '').slice(0, 4);
+    const exactMovie = movie && normalizeTitle(movie.title) === normalizeTitle(title) && (!searchYear || !movieYear || movieYear === searchYear);
+    const episode = seriesQuery && (!exactMovie || !movie) ? await findEpisodeByTitle(String(seriesQuery).trim()) : null;
+    if (episode) return episode;
+    if (!movie) return { error: 'none', searchedWithoutYear: !!searchYear, usedTitleFallback: searchTerms.length > 1, searchedTv: !!seriesQuery };
+    const [credits, poster, banner] = await Promise.all([
+      request(`/movie/${movie.id}/credits`),
+      includePoster && movie.poster_path ? downloadImage(movie.poster_path, 'w500', movie.id, 'poster') : null,
+      includeBanner && movie.backdrop_path ? downloadImage(movie.backdrop_path, 'w1280', movie.id, 'banner') : null,
+    ]);
+    const imageErrors = [poster, banner].filter((image) => image?.error)
+      .map((image) => `${image.error === 'poster' ? 'Plakat' : 'Banner'}: ${image.detail}`);
+    return {
+      jahr: movieYear, beschreibung: movie.overview,
+      besetzung: (credits.cast || []).slice(0, 3).map((person) => person.name).join(', '),
+      poster: poster?.path || null, banner: banner?.path || null,
+      matchTitle: movie.title, matchYear: movieYear,
+      queryUsed, searchedWithoutYear, usedTitleFallback: queryUsed !== title,
+      imageError: imageErrors.length ? `Bild-Download fehlgeschlagen – ${imageErrors.join('; ')}.` : '',
+    };
+  } catch (error) {
+    console.error('TMDB-Abfrage fehlgeschlagen:', error.message);
+    if (error.status === 404) return { error: 'none', directEpisode: directEpisodeQuery, searchedTv: !!seriesQuery };
+    if (error.status === 401 || error.status === 403) return { error: 'auth' };
+    if (error.status === 429) return { error: 'rate' };
+    return { error: 'net' };
+  }
 });
 
 /* ---- Untertitel ---- */

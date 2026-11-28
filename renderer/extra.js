@@ -10,7 +10,8 @@ const ed = $('#editor');
 const slug = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'reihe';
 const base = (p) => p.split(/[\\/]/).pop();
 const nice = (p) => { const n = base(p).replace(/\.[^.]+$/, '').replace(/[_.]+/g, ' ').replace(/\s+/g, ' ').trim(); return n.charAt(0).toUpperCase() + n.slice(1); };
-let S, confirmDel = false;
+const comparableTitle = (value) => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+let S, confirmDel = false, originalS = '', saving = false;
 
 function open(id, files = [], title = '') {
   const src = id && __fm.lib().find((x) => x.id === id);
@@ -18,14 +19,21 @@ function open(id, files = [], title = '') {
     films: (src.gruppen || []).flatMap((g) => (g.filme || []).map((f) => ({ id: f.id, gruppe: g.titel, titel: f.titel, jahr: f.jahr || '', besetzung: f.besetzung || '', beschreibung: f.beschreibung || '', datei: f.datei || '', poster: f.poster || null, banner: f.banner || null, farbe: f.farbe, modus: f.modus }))) }
     : { id: '', eigen: false, titel: '', untertitel: '', beschreibung: '', farbe: '#e8590c', cover: null, banner: null, bannerAccent: false, films: [] };
   confirmDel = false; if (title && !S.titel) S.titel = title;
-  files.forEach((p) => S.films.push({ gruppe: '', titel: nice(p), jahr: '', besetzung: '', beschreibung: '', datei: p, poster: null })); draw(); ed.showModal(); ed.querySelector('[data-k=titel]').focus();
+  files.forEach((p) => S.films.push({ gruppe: '', titel: nice(p), jahr: '', besetzung: '', beschreibung: '', datei: p, poster: null }));
+  originalS = JSON.stringify(S); draw(); ed.showModal(); ed.querySelector('[data-k=titel]').focus();
+}
+function closeEditor() {
+  if (saving) return;
+  if (JSON.stringify(S) !== originalS && !window.confirm('Ungespeicherte Änderungen verwerfen?')) return;
+  ed.close();
 }
 const fld = (label, k, v, tag = 'input', extra = '') => `<label class="fld"><span>${label}</span>${tag === 'textarea' ? `<textarea data-k="${k}" rows="2">${esc(v)}</textarea>` : `<input data-k="${k}" value="${esc(v)}" ${extra}>`}</label>`;
 function draw() {
   const filmRows = S.films.map((f, i) => `<div class="fr" data-i="${i}">
     <div class="frh"><b>${esc(f.titel || 'Neuer Film')}</b><button type="button" class="icon" data-do="rm" data-i="${i}" aria-label="Film entfernen" title="Film entfernen">${ic('trash')}</button></div>
     <div class="frg">${fld('Titel', 'titel', f.titel, 'input', `data-i="${i}"`)}${fld('Jahr', 'jahr', f.jahr, 'input', `data-i="${i}"`)}${fld('Gruppe', 'gruppe', f.gruppe, 'input', `data-i="${i}" placeholder="Filme"`)}</div>
-    <div class="pickrow"><button type="button" class="btn sm" data-do="file" data-i="${i}">${ic('file')}Videodatei</button><button type="button" class="btn sm" data-do="meta" data-i="${i}">Infos laden</button><code>${esc(f.datei || 'keine Datei gewählt')}</code></div>
+    <div class="pickrow"><button type="button" class="btn sm" data-do="file" data-i="${i}">${ic('file')}Videodatei</button><code>${esc(f.datei || 'keine Datei gewählt')}</code></div>
+    <div class="pickrow tmdb-row">${fld('TMDB-Suchbegriff oder Folgen-Link', 'tmdbQuery', f.tmdbQuery, 'input', `data-i="${i}" placeholder="leer = Filmtitel oder TMDB-Link"`)}${fld('TV-Serie (bei Folgen)', 'tmdbSeries', f.tmdbSeries || S.titel, 'input', `data-i="${i}" placeholder="z. B. Rentnercops"`)}<button type="button" class="btn sm" data-do="meta" data-i="${i}">Infos &amp; Bilder laden</button></div>
     <div class="pickrow"><button type="button" class="btn sm" data-do="poster" data-i="${i}">${ic('img')}Plakat</button><code>${esc(f.poster || 'optional')}</code></div>
     <div class="pickrow"><button type="button" class="btn sm" data-do="film-banner" data-i="${i}">${ic('img')}Banner</button>${f.banner ? `<button type="button" class="btn sm" data-do="clear-film-banner" data-i="${i}">Entfernen</button>` : ''}<code>${esc(f.banner || 'optional, breitformatig')}</code></div>
     ${fld('Besetzung', 'besetzung', f.besetzung, 'input', `data-i="${i}"`)}${fld('Beschreibung', 'beschreibung', f.beschreibung, 'textarea', `data-i="${i}"`).replace('<textarea', `<textarea data-i="${i}"`)}</div>`).join('');
@@ -43,8 +51,9 @@ ed.addEventListener('input', (e) => {
   (i === undefined ? S : S.films[+i])[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
   if (k === 'titel' && i !== undefined) e.target.closest('.fr').querySelector('.frh b').textContent = e.target.value || 'Neuer Film';
 });
-const toast = (t) => { const e = $('#toast'); e.textContent = t; e.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => (e.hidden = true), 4000); };
+const toast = window.toast;
 async function save() {
+  if (saving) return;
   if (!S.titel.trim()) { toast('Gib der Reihe einen Titel.'); ed.querySelector('[data-k=titel]').focus(); return; }
   const used = new Set(__fm.lib().filter((x) => x.id !== S.id).map((x) => x.id));
   let id = S.id || slug(S.titel), n = 2; if (!S.id) while (used.has(id)) id = slug(S.titel) + '-' + n++;
@@ -54,12 +63,27 @@ async function save() {
     const gt = (f.gruppe || '').trim() || 'Filme'; let g = groups.find((x) => x.titel === gt); if (!g) groups.push((g = { titel: gt, filme: [] }));
     g.filme.push({ id: fid, titel: f.titel || nice(f.datei || 'Film'), jahr: f.jahr, besetzung: f.besetzung, beschreibung: f.beschreibung, datei: f.datei, poster: f.poster || undefined, banner: f.banner || undefined, farbe: f.farbe || S.farbe, modus: f.modus || 'dust' });
   }
-  await api.saveSeries({ id, reihenfolge: S.reihenfolge ?? 50, titel: S.titel.trim(), untertitel: S.untertitel, beschreibung: S.beschreibung, farbe: S.farbe, modus: S.modus || 'dust', cover: S.cover, banner: S.banner || undefined, bannerAccent: S.bannerAccent, gruppen: groups });
-  await __fm.reload(); ed.close(); __nav('series', id); toast('Reihe gespeichert.');
+  saving = true;
+  const saveButton = ed.querySelector('[data-do=save]'); saveButton.disabled = true;
+  try {
+    await api.saveSeries({ id, reihenfolge: S.reihenfolge ?? 50, titel: S.titel.trim(), untertitel: S.untertitel, beschreibung: S.beschreibung, farbe: S.farbe, modus: S.modus || 'dust', cover: S.cover, banner: S.banner || undefined, bannerAccent: S.bannerAccent, gruppen: groups });
+  } catch (error) {
+    console.error('Reihe konnte nicht gespeichert werden:', error);
+    toast(`Reihe konnte nicht gespeichert werden: ${error.message || error}`, 'error');
+    saving = false; if (saveButton.isConnected) saveButton.disabled = false;
+    return;
+  }
+  saving = false; ed.close();
+  try {
+    await __fm.reload(); __nav('series', id); toast('Reihe gespeichert.', 'success');
+  } catch (error) {
+    console.error('Gespeicherte Reihe konnte nicht neu geladen werden:', error);
+    toast('Reihe wurde gespeichert, aber die Bibliothek konnte nicht aktualisiert werden. Bitte lade die Ansicht neu.', 'error');
+  }
 }
 ed.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-do]'); if (!b) return; const d = b.dataset.do, i = +b.dataset.i;
-  if (d === 'close') ed.close();
+  if (d === 'close') closeEditor();
   else if (d === 'save') save();
   else if (d === 'rm') { S.films.splice(i, 1); draw(); }
   else if (d === 'blank') { S.films.push({ gruppe: '', titel: '', jahr: '', besetzung: '', beschreibung: '', datei: '', poster: null, banner: null }); draw(); }
@@ -73,19 +97,82 @@ ed.addEventListener('click', async (e) => {
   else if (d === 'clear-banner') { S.banner = null; draw(); }
   else if (d === 'clear-film-banner') { S.films[i].banner = null; draw(); }
   else if (d === 'meta') {
-    const f = S.films[i]; if (!f.titel) { toast('Gib zuerst einen Titel ein.'); return; }
-    b.disabled = true; toast('Lade Infos …'); const r = await api.tmdb({ q: f.titel, year: f.jahr });
-    if (r.error) { toast(r.error === 'key' ? 'Trage zuerst deinen TMDB-Schlüssel in den Einstellungen ein.' : r.error === 'none' ? 'Kein Treffer gefunden.' : 'Keine Verbindung zu TMDB.'); b.disabled = false; return; }
-    Object.assign(f, { jahr: r.jahr || f.jahr, beschreibung: r.beschreibung || f.beschreibung, besetzung: r.besetzung || f.besetzung, poster: r.poster || f.poster }); draw(); toast('Infos übernommen.');
+    const f = S.films[i], searchQuery = String(f.tmdbQuery || '').trim() || String(f.titel || '').trim();
+    if (!searchQuery) { toast('Gib einen Filmtitel oder TMDB-Suchbegriff ein.', 'error'); return; }
+    const existingArtwork = [['Plakat', f.poster], ['Banner', f.banner]].filter(([, image]) => image).map(([label]) => label);
+    if (existingArtwork.length && !window.confirm(
+      `Für diesen Film gibt es bereits ${existingArtwork.join(' und ')}. Wenn TMDB neue Bilder findet, werden sie ersetzt. Falls TMDB für ein Bild kein neues findet, bleibt das vorhandene erhalten.\n\nTMDB-Suche fortsetzen?`,
+    )) {
+      toast('TMDB-Suche abgebrochen; vorhandene Bilder bleiben unverändert.');
+      return;
+    }
+    b.disabled = true; toast(`Suche bei TMDB nach „${searchQuery}“${f.jahr ? ` (${f.jahr})` : ''} …`, '', 0);
+    let r;
+    try {
+      r = await api.tmdb({
+        q: searchQuery, year: f.jahr, seriesQuery: String(f.tmdbSeries || S.titel || '').trim(),
+        includePoster: true, includeBanner: true,
+      });
+    } catch (error) {
+      console.error('TMDB-Abfrage fehlgeschlagen:', error);
+      toast(`TMDB-Abfrage fehlgeschlagen: ${error.message || error}`, 'error');
+      b.disabled = false; return;
+    }
+    const errors = {
+      key: 'Trage zuerst deinen TMDB-Schlüssel in den Einstellungen ein.',
+      auth: 'Der TMDB-Schlüssel ist ungültig oder wurde abgelehnt.',
+      rate: 'TMDB hat zu viele Anfragen erhalten. Bitte versuche es später erneut.',
+      net: 'TMDB konnte nicht erreicht werden. Prüfe deine Internetverbindung.',
+    };
+    if (r.error === 'none') {
+      const retries = [r.searchedWithoutYear && 'auch ohne Jahr', r.usedTitleFallback && 'mit gekürztem Titel'].filter(Boolean);
+      const searched = retries.length ? `; gesucht wurde ${retries.join(' und ')}` : '';
+      const contentType = r.directEpisode ? 'die Folge' : r.searchedTv ? 'einen passenden Film oder eine passende Folge' : 'den Film';
+      toast(`TMDB hat für „${searchQuery}“${f.jahr ? ` (${f.jahr})` : ''} ${contentType} nicht gefunden${searched}. Prüfe Titel und Serienname oder füge den TMDB-Link der Folge ein.`, 'error');
+      b.disabled = false; return;
+    }
+    if (r.error) { toast(errors[r.error] || 'TMDB-Abfrage fehlgeschlagen.', 'error'); b.disabled = false; return; }
+    const matchTitle = r.matchTitle || f.titel, matchYear = r.matchYear || r.jahr;
+    const titleMismatch = !r.directEpisode && comparableTitle(matchTitle) !== comparableTitle(searchQuery);
+    const yearMismatch = !!(f.jahr && matchYear && f.jahr !== matchYear);
+    const reasons = [
+      titleMismatch && 'der gefundene Titel weicht ab',
+      yearMismatch && 'das Jahr weicht ab',
+      r.searchedWithoutYear && 'die Suche erfolgte ohne Jahr',
+      r.usedTitleFallback && 'es wurde ein gekürzter Titel verwendet',
+    ].filter(Boolean);
+    if (reasons.length && !window.confirm(`TMDB-Treffer: „${matchTitle}“${matchYear ? ` (${matchYear})` : ''}.\n${reasons.join('; ')}.\n\nDiesen Treffer übernehmen?`)) {
+      toast('TMDB-Treffer nicht übernommen. Prüfe Titel und Jahr oder passe die Suche an.', 'error');
+      b.disabled = false; return;
+    }
+    const hadArtwork = !!(f.poster || f.banner), loadedArtwork = !!(r.poster || r.banner);
+    Object.assign(f, {
+      jahr: f.jahr || r.jahr, beschreibung: f.beschreibung || r.beschreibung,
+      besetzung: f.besetzung || r.besetzung, poster: r.poster || f.poster, banner: r.banner || f.banner,
+    });
+    draw();
+    const details = [matchTitle, matchYear].filter(Boolean).join(' · ');
+    const message = r.imageError
+      ? `${r.imageError}${loadedArtwork ? ' Andere verfügbare Bilder wurden geladen.' : ''}`
+      : loadedArtwork ? `TMDB-Treffer „${details}“ übernommen; Infos und Bilder geladen.`
+        : hadArtwork ? `TMDB-Treffer „${details}“ übernommen; vorhandene Bilder wurden beibehalten, TMDB hatte kein weiteres Bild.`
+          : `TMDB-Treffer „${details}“ übernommen, aber TMDB stellt kein Bild bereit.`;
+    toast(message, r.imageError ? 'error' : 'success');
   }
   else if (d === 'del') {
     if (!confirmDel) { confirmDel = true; draw(); return; }
     try { await api.deleteSeries(S.id); }
-    catch (error) { toast(`Reihe konnte nicht gelöscht werden: ${error.message || error}`); return; }
-    await __fm.reload(); ed.close(); __nav('list'); toast('Reihe gelöscht.');
+    catch (error) { toast(`Reihe konnte nicht gelöscht werden: ${error.message || error}`, 'error'); return; }
+    ed.close();
+    try { await __fm.reload(); __nav('list'); toast('Reihe gelöscht.', 'success'); }
+    catch (error) {
+      console.error('Gelöschte Reihe konnte nicht neu geladen werden:', error);
+      toast('Reihe wurde gelöscht, aber die Bibliothek konnte nicht aktualisiert werden. Bitte lade die Ansicht neu.', 'error');
+    }
   }
 });
-ed.addEventListener('click', (e) => { if (e.target === ed) ed.close(); });
+ed.addEventListener('cancel', (e) => { e.preventDefault(); closeEditor(); });
+ed.addEventListener('click', (e) => { if (e.target === ed) closeEditor(); });
 document.addEventListener('mousedown', (e) => { if (e.target.closest('[data-note-command]')) e.preventDefault(); });
 document.addEventListener('input', (e) => {
   const tags = e.target.closest('#film-tags');
@@ -147,9 +234,27 @@ document.addEventListener('click', async (e) => {
   const ig = e.target.closest('[data-ign]'); if (ig) { __fm.ignore(+ig.dataset.ign); return; }
   const ex = e.target.closest('[data-act=export]'); if (ex) { if (await api.exportSeries(ex.dataset.id)) toast('Reihe exportiert, ohne Filmdateien.'); return; }
   if (e.target.closest('[data-act=import]')) {
-    if ($('#panel').open) $('#panel').close(); const id = await api.importSeries(); if (!id) return;
-    if (id.error) { toast('Diese Datei ist keine gültige Reihe.'); return; }
-    await __fm.reload(); __nav('series', id); toast('Reihe importiert. Lege die Filmdateien in deinen Medienordner.'); return;
+    if ($('#panel').open) $('#panel').close();
+    let id;
+    try { id = await api.importSeries(); }
+    catch (error) { toast(`Import fehlgeschlagen: ${error.message || error}`, 'error'); return; }
+    if (!id) return;
+    if (id.error) {
+      const messages = {
+        read: 'Die Datei konnte nicht gelesen werden.',
+        'invalid-json': 'Die Datei enthält kein gültiges JSON.',
+        'invalid-series': 'Die Datei enthält keine gültige Filmothek-Reihe.',
+        write: 'Die Reihe konnte nicht im Filmothek-Ordner gespeichert werden.',
+      };
+      toast(messages[id.error] || 'Die Reihe konnte nicht importiert werden.', 'error'); return;
+    }
+    try {
+      await __fm.reload(); __nav('series', id); toast('Reihe importiert. Lege die Filmdateien in deinen Medienordner.', 'success');
+    } catch (error) {
+      console.error('Importierte Reihe konnte nicht neu geladen werden:', error);
+      toast('Reihe wurde importiert, aber die Bibliothek konnte nicht aktualisiert werden. Bitte lade die Ansicht neu.', 'error');
+    }
+    return;
   }
   const gs = e.target.closest('[data-act=gensubs]');
   if (gs && !gen) {

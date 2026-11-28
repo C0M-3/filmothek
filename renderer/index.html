@@ -8,7 +8,7 @@
 </head>
 <body>
 <header id="top">
-  <button class="brand" data-act="home">Filmothek</button>
+  <button class="brand" data-act="home"><img class="brand-logo" src="../build/icon.png" alt="">Filmothek</button>
   <nav>
     <button data-act="home" data-n="home">Start</button>
     <button data-act="list" data-n="list">Reihen</button>
@@ -44,7 +44,7 @@
   <div class="substatus-head"><strong id="substatus-text">Untertitel werden erstellt …</strong><span id="substatus-detail"></span><button class="btn danger sm" id="substatus-cancel">Abbrechen</button></div>
   <progress id="subprogress" max="100"></progress>
 </section>
-<div id="toast" role="status" hidden></div>
+<div id="toast" popover="manual" role="status" hidden></div>
 <script src="app.js"></script>
 <script src="extra.js"></script>
 </body>
