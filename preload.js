@@ -5,4 +5,10 @@ contextBridge.exposeInMainWorld('api', {
   playExternal: call('playExternal'), fullscreen: call('fullscreen'), openUserSeries: call('openUserSeries'),
   saveSeries: call('saveSeries'), deleteSeries: call('deleteSeries'), pickFiles: call('pickFiles'),
   scan: call('scan'), exportSeries: call('exportSeries'), importSeries: call('importSeries'), tmdb: call('tmdb'), subs: call('subs'), hasWhisper: call('hasWhisper'), genSubs: call('genSubs'),
+  cancelSubs: call('cancelSubs'),
+  onSubsProgress: (callback) => {
+    const listener = (_, progress) => callback(progress);
+    ipcRenderer.on('subsProgress', listener);
+    return () => ipcRenderer.removeListener('subsProgress', listener);
+  },
 });

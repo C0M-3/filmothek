@@ -73,9 +73,53 @@ ed.addEventListener('click', async (e) => {
   else if (d === 'del') { if (!confirmDel) { confirmDel = true; draw(); return; } await api.deleteSeries(S.id); await __fm.reload(); ed.close(); __nav('list'); toast('Reihe gelöscht.'); }
 });
 ed.addEventListener('click', (e) => { if (e.target === ed) ed.close(); });
-document.addEventListener('input', (e) => { if (e.target.id !== 'note') return; const k = e.target.closest('.mine').dataset.mk, o = __fm.meta(); o[k] = { ...(o[k] || {}), n: e.target.value }; __fm.saveMeta(); });
+document.addEventListener('mousedown', (e) => { if (e.target.closest('[data-note-command]')) e.preventDefault(); });
+document.addEventListener('input', (e) => {
+  const editor = e.target.closest('#note');
+  if (!editor) return;
+  const mine = editor.closest('.mine'), k = mine.dataset.mk, o = __fm.meta();
+  o[k] = { ...(o[k] || {}), n: __fm.noteToMarkdown(editor) }; __fm.saveMeta();
+});
 let gen = false;
+const substatus = $('#substatus'), substatusText = $('#substatus-text'), substatusDetail = $('#substatus-detail'), subprogress = $('#subprogress');
+const durationText = (seconds) => {
+  const total = Math.max(0, Math.floor(seconds || 0)), hours = Math.floor(total / 3600), minutes = Math.floor(total % 3600 / 60), secs = total % 60;
+  return (hours ? hours + ':' + String(minutes).padStart(2, '0') : String(minutes)) + ':' + String(secs).padStart(2, '0');
+};
+api.onSubsProgress(({ progress, duration }) => {
+  if (!gen) return;
+  subprogress.value = progress;
+  substatusDetail.textContent = duration
+    ? `${durationText(duration * progress / 100)} / ${durationText(duration)} · ${progress}%`
+    : `${progress}%`;
+});
+$('#substatus-cancel').addEventListener('click', async (e) => {
+  if (!gen) return;
+  e.currentTarget.disabled = true;
+  substatusText.textContent = 'Abbruch läuft …';
+  try { await api.cancelSubs(); }
+  catch (error) { toast(`Abbruch fehlgeschlagen: ${error.message}`, 'error'); }
+});
 document.addEventListener('click', async (e) => {
+  document.querySelectorAll('.subtitle-menu[open]').forEach((menu) => { if (!menu.contains(e.target)) menu.open = false; });
+  const noteCommand = e.target.closest('[data-note-command]');
+  if (noteCommand) {
+    const editor = noteCommand.closest('.note-box').querySelector('#note');
+    editor.focus();
+    const commands = {
+      bold: ['bold'],
+      italic: ['italic'],
+      heading: ['formatBlock', 'h2'],
+      list: ['insertUnorderedList'],
+      quote: ['formatBlock', 'blockquote'],
+      code: ['formatBlock', 'pre'],
+    }[noteCommand.dataset.noteCommand];
+    if (commands) {
+      document.execCommand(commands[0], false, commands[1]);
+      editor.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    return;
+  }
   const st = e.target.closest('[data-star]');
   if (st) { const m = st.closest('.mine'), k = m.dataset.mk, n = +st.dataset.star, o = __fm.meta(), c = (o[k] || {}).r || 0; o[k] = { ...(o[k] || {}), r: c === n ? 0 : n }; __fm.saveMeta(); m.querySelectorAll('.star').forEach((b, i) => b.classList.toggle('on', i < o[k].r)); return; }
   const ng = e.target.closest('[data-newgrp]');
@@ -89,8 +133,34 @@ document.addEventListener('click', async (e) => {
     await __fm.reload(); __nav('series', id); toast('Reihe importiert. Lege die Filmdateien in deinen Medienordner.'); return;
   }
   const gs = e.target.closest('[data-act=gensubs]');
-  if (gs && !gen) { gen = true; const [sid, fid] = gs.dataset.k.split('|'), f = __fm.lib().find((x) => x.id === sid).gruppen.flatMap((g) => g.filme).find((x) => x.id === fid);
-    toast('Untertitel werden erstellt. Das kann einige Minuten dauern.'); const r = await api.genSubs(f.pfad); gen = false; toast(r.ok ? 'Untertitel fertig. Im Player unter CC einschalten.' : 'Untertitel konnten nicht erzeugt werden.'); return; }
+  if (gs && !gen) {
+    gs.closest('.subtitle-menu')?.removeAttribute('open');
+    gen = true;
+    const [sid, fid] = gs.dataset.k.split('|'), f = __fm.lib().find((x) => x.id === sid).gruppen.flatMap((g) => g.filme).find((x) => x.id === fid);
+    substatus.hidden = false; substatusText.textContent = `Untertitel für „${f.titel}“ werden erstellt …`;
+    substatusDetail.textContent = 'Whisper wird gestartet';
+    subprogress.removeAttribute('value');
+    $('#substatus-cancel').disabled = false;
+    document.querySelectorAll('[data-act=gensubs]').forEach((button) => (button.disabled = true));
+    let result;
+    try { result = await api.genSubs(f.pfad); }
+    catch (error) { result = { ok: false, error: 'request', detail: error.message }; }
+    gen = false; substatus.hidden = true;
+    document.querySelectorAll('[data-act=gensubs]').forEach((button) => (button.disabled = false));
+    if (result.ok) { await __fm.reload(); toast('Untertitel erfolgreich erstellt. Im Player unter CC einschalten.', 'success'); }
+    else if (result.cancelled) toast('Untertitelgenerierung wurde abgebrochen.');
+    else {
+      const message = {
+        missing: 'Whisper wurde nicht gefunden. Prüfe Installation und PATH.',
+        busy: 'Es läuft bereits eine Untertitelgenerierung.',
+        spawn: 'Whisper konnte nicht gestartet werden.',
+        process: `Whisper ist mit einem Fehler beendet worden. Prüfe ffmpeg und die Whisper-Ausgabe.${result.detail ? ` ${result.detail}` : ''}`,
+        request: `Die Untertitelgenerierung ist fehlgeschlagen: ${result.detail}`,
+      }[result.error] || 'Untertitel konnten nicht erzeugt werden.';
+      toast(message, 'error');
+    }
+    return;
+  }
   const r = e.target.closest('[data-rail]'); if (r) { const t = r.closest('.rail').querySelector('.track'); t.scrollBy({ left: +r.dataset.rail * t.clientWidth * .85, behavior: 'smooth' }); return; }
   const a = e.target.closest('[data-act=new],[data-act=edit]'); if (a) open(a.dataset.act === 'edit' ? a.dataset.id : null);
 });

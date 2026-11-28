@@ -11,7 +11,7 @@ Gebaut mit Electron, ohne Frontend-Framework und ohne Laufzeit-Abhängigkeiten.
 - Eingebauter Player für MP4, M4V, WebM und OGV, andere Formate öffnen in mpv, VLC, Celluloid, Totem oder per `xdg-open`
 - Fortschritt merken, „Weiter ansehen“, Vorschaubild beim Fahren über die Zeitleiste
 - Untertitel: `.srt` und `.vtt` neben dem Film werden automatisch geladen (Taste `C`)
-- Eigene Bewertung (Sterne) und Notizen pro Film
+- Eigene Bewertung (Sterne) und formatierte Markdown-Notizen pro Film
 - Reihen direkt in der App anlegen und bearbeiten, mehrere Videodateien auf einmal hinzufügen
 - Reihen teilen: Export und Import als JSON, ohne Filmdateien und ohne lokale Pfade
 - Ordner überwachen: neue Dateien im Medienordner werden vorgeschlagen
@@ -115,7 +115,7 @@ Dateien werden auch gefunden, wenn nur die Endung abweicht (`phoenix.mkv` oder `
 pip install openai-whisper
 ```
 
-Ist Whisper vorhanden, erscheint auf der Filmseite „Untertitel erzeugen“. Die `.vtt`-Datei landet neben dem Film.
+Ist Whisper vorhanden, erscheint auf der Filmseite „Untertitel erzeugen“. Während der Erstellung zeigt ein Fortschrittsbalken den verarbeiteten Anteil der Filmlänge; die Generierung lässt sich abbrechen. Erfolg und Fehler werden anschließend angezeigt. Die `.vtt`-Datei landet neben dem Film.
 
 **Externe Player.** Für Formate, die der eingebaute Player nicht abspielt (z. B. MKV), muss mpv, VLC, Celluloid oder Totem installiert sein.
 

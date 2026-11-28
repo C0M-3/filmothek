@@ -36,6 +36,13 @@ function findImage(rel, video) {
   const hit = cands.find((c) => fs.existsSync(c));
   return hit ? pathToFileURL(hit).href : null;
 }
+function findSubtitle(file) {
+  if (!file) return null;
+  const d = path.dirname(file), n = path.basename(file, path.extname(file));
+  let c = [];
+  try { c = fs.readdirSync(d).filter((f) => f.startsWith(n + '.') && /\.(vtt|srt)$/i.test(f)).sort((a, b) => a.length - b.length); } catch {}
+  return c[0] ? path.join(d, c[0]) : null;
+}
 
 function loadLib() {
   const byId = new Map();
@@ -55,6 +62,7 @@ function loadLib() {
     for (const g of s.gruppen || []) for (const f of g.filme || []) {
       const p = findFile(f.datei);
       f.vorhanden = !!p; f.url = p ? pathToFileURL(p).href : null; f.pfad = p;
+      f.untertitelVorhanden = !!findSubtitle(p);
       f.erwartet = path.join(cfg.mediaRoot, f.datei || '');
       f.posterUrl = findImage(f.poster, p);
     }
@@ -167,18 +175,112 @@ ipcMain.handle('tmdb', async (_, { q, year }) => {
 
 /* ---- Untertitel ---- */
 const toVtt = (t) => (/^\uFEFF?WEBVTT/.test(t) ? t : 'WEBVTT\n\n' + t.replace(/\r/g, '').replace(/(\d+:\d+:\d+),(\d+)/g, '$1.$2'));
-ipcMain.handle('subs', (_, file) => {
-  const d = path.dirname(file), n = path.basename(file, path.extname(file)); let c = [];
-  try { c = fs.readdirSync(d).filter((f) => f.startsWith(n + '.') && /\.(vtt|srt)$/i.test(f)).sort((a, b) => a.length - b.length); } catch {}
-  return c[0] ? toVtt(fs.readFileSync(path.join(d, c[0]), 'utf8')) : null;
-});
+ipcMain.handle('subs', (_, file) => { const subtitle = findSubtitle(file); return subtitle ? toVtt(fs.readFileSync(subtitle, 'utf8')) : null; });
 const hasWhisper = () => cp.spawnSync('which', ['whisper']).status === 0;
 ipcMain.handle('hasWhisper', hasWhisper);
-ipcMain.handle('genSubs', (_, file) => new Promise((res) => {
-  if (!hasWhisper()) return res({ ok: false });
-  const p = cp.spawn('whisper', [file, '--model', 'small', '--output_format', 'vtt', '--output_dir', path.dirname(file)], { stdio: 'ignore' });
-  p.on('error', () => res({ ok: false })); p.on('close', (c) => res({ ok: c === 0 }));
-}));
+const subJobs = new Map();
+const signalSubJob = (job, signal) => {
+  const child = job.process;
+  try {
+    if (process.platform !== 'win32' && child.pid) process.kill(-child.pid, signal);
+    else child.kill(signal);
+  } catch (error) {
+    if (error.code !== 'ESRCH') throw error;
+  }
+};
+const mediaDuration = (file) => {
+  const r = cp.spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', file], { encoding: 'utf8', timeout: 10000 });
+  const duration = Number(r.stdout);
+  return r.status === 0 && Number.isFinite(duration) && duration > 0 ? duration : 0;
+};
+const timeSeconds = (stamp) => {
+  const parts = stamp.split(':').map(Number), seconds = parts.pop();
+  return parts.reduce((total, part) => total * 60 + part, 0) * 60 + seconds;
+};
+ipcMain.handle('genSubs', (event, file) => {
+  if (subJobs.has(event.sender.id)) return { ok: false, error: 'busy' };
+  if (!hasWhisper()) return { ok: false, error: 'missing' };
+
+  const duration = mediaDuration(file);
+  let p;
+  try {
+    p = cp.spawn('whisper', [file, '--model', 'small', '--output_format', 'vtt', '--output_dir', path.dirname(file), '--verbose', 'True'], { detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] });
+  } catch {
+    return { ok: false, error: 'spawn' };
+  }
+
+  return new Promise((resolve) => {
+    const job = { process: p, cancelled: false, killTimer: null };
+    subJobs.set(event.sender.id, job);
+    let settled = false, highestProgress = 0, lastReported = -1, lastErrorLine = '';
+    const buffers = { stdout: '', stderr: '' };
+    let cancel;
+    const senderDestroyed = () => cancel();
+    const report = (progress) => {
+      if (!Number.isFinite(progress)) return;
+      highestProgress = Math.max(highestProgress, Math.min(99, progress));
+      const percent = Math.floor(highestProgress);
+      if (percent === lastReported) return;
+      lastReported = percent;
+      if (!event.sender.isDestroyed()) event.sender.send('subsProgress', { progress: percent, duration });
+    };
+    const parseLine = (line, stream) => {
+      const clean = line.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '').trim();
+      const segment = clean.match(/(?:^|\[)(\d{1,2}:)?\d{1,2}:\d{2}(?:\.\d+)?\s+-->\s+((?:\d{1,2}:)?\d{1,2}:\d{2}(?:\.\d+)?)/);
+      if (segment && duration) report(timeSeconds(segment[2]) / duration * 100);
+      const bar = clean.match(/\b(\d{1,3})%\|/);
+      if (bar) report(Number(bar[1]));
+      if (stream === 'stderr' && clean && !bar && !segment) lastErrorLine = clean.slice(-300);
+    };
+    const readOutput = (stream, chunk) => {
+      const lines = (buffers[stream] + chunk.toString()).split(/[\r\n]/);
+      buffers[stream] = lines.pop();
+      lines.forEach((line) => parseLine(line, stream));
+    };
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(job.killTimer);
+      event.sender.removeListener('destroyed', senderDestroyed);
+      if (subJobs.get(event.sender.id) === job) subJobs.delete(event.sender.id);
+      resolve(result);
+    };
+    cancel = () => {
+      if (job.cancelled || settled) return;
+      job.cancelled = true;
+      signalSubJob(job, 'SIGTERM');
+      job.killTimer = setTimeout(() => {
+        if (p.exitCode === null && p.signalCode === null) signalSubJob(job, 'SIGKILL');
+      }, 3000);
+    };
+
+    p.stdout.on('data', (chunk) => readOutput('stdout', chunk));
+    p.stderr.on('data', (chunk) => readOutput('stderr', chunk));
+    if (!event.sender.isDestroyed()) event.sender.send('subsProgress', { progress: 0, duration });
+    p.on('error', () => finish({ ok: false, error: 'spawn' }));
+    p.on('close', (code) => {
+      for (const stream of ['stdout', 'stderr']) if (buffers[stream]) parseLine(buffers[stream], stream);
+      if (job.cancelled) finish({ ok: false, cancelled: true });
+      else if (code === 0) {
+        if (!event.sender.isDestroyed()) event.sender.send('subsProgress', { progress: 100, duration });
+        finish({ ok: true });
+      } else finish({ ok: false, error: 'process', detail: lastErrorLine });
+    });
+    event.sender.once('destroyed', senderDestroyed);
+  });
+});
+ipcMain.handle('cancelSubs', (event) => {
+  const job = subJobs.get(event.sender.id);
+  if (!job) return false;
+  if (!job.cancelled) {
+    job.cancelled = true;
+    signalSubJob(job, 'SIGTERM');
+    job.killTimer = setTimeout(() => {
+      if (job.process.exitCode === null && job.process.signalCode === null) signalSubJob(job, 'SIGKILL');
+    }, 3000);
+  }
+  return true;
+});
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.whenReady().then(() => { loadCfg(); createWindow(); });

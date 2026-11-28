@@ -2,6 +2,110 @@
 'use strict';
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const renderMarkdown = (source) => {
+  const inline = (value) => {
+    const tokens = [];
+    const protect = (html) => {
+      tokens.push(html);
+      return `\u0000${tokens.length - 1}\u0000`;
+    };
+    let text = esc(value).replace(/`([^`\n]+)`/g, (_, content) => {
+      return protect(`<code>${content}</code>`);
+    });
+    text = text.replace(/\[([^\]]+)\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/gi, (match, label, href) => {
+      let safe = false;
+      try { safe = ['http:', 'https:', 'mailto:'].includes(new URL(href.replace(/&amp;/g, '&')).protocol); } catch {}
+      return safe ? protect(`<a href="${esc(href.replace(/&amp;/g, '&'))}" target="_blank" rel="noopener noreferrer">${label}</a>`) : match;
+    });
+    text = text
+      .replace(/\*\*(.+?)\*\*|__(.+?)__/g, '<strong>$1$2</strong>')
+      .replace(/~~(.+?)~~/g, '<del>$1</del>')
+      .replace(/\*([^*\n]+)\*/g, '<em>$1</em>')
+      .replace(/(^|[^_])_([^_\n]+)_([^_]|$)/g, '$1<em>$2</em>$3')
+      .replace(/\u0000(\d+)\u0000/g, (_, index) => tokens[Number(index)]);
+    return text.replace(/\n/g, '<br>');
+  };
+  const lines = String(source ?? '').replace(/\r\n?/g, '\n').split('\n');
+  const blocks = [];
+  let paragraph = [];
+  const flushParagraph = () => {
+    if (paragraph.length) blocks.push(`<p>${inline(paragraph.join('\n'))}</p>`);
+    paragraph = [];
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^\s*```/.test(line)) {
+      flushParagraph();
+      const code = [];
+      while (++i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i]);
+      blocks.push(`<pre><code>${esc(code.join('\n'))}</code></pre>`);
+    } else if (!line.trim()) {
+      flushParagraph();
+    } else if (/^ {0,3}#{1,6}\s+/.test(line)) {
+      flushParagraph();
+      const heading = line.match(/^ {0,3}(#{1,6})\s+(.+?)\s*#*$/);
+      blocks.push(`<h${heading[1].length}>${inline(heading[2])}</h${heading[1].length}>`);
+    } else if (/^ {0,3}(?:[-*_]\s*){3,}$/.test(line)) {
+      flushParagraph(); blocks.push('<hr>');
+    } else if (/^ {0,3}>\s?/.test(line)) {
+      flushParagraph();
+      const quote = [];
+      while (i < lines.length && /^ {0,3}>\s?/.test(lines[i])) quote.push(lines[i++].replace(/^ {0,3}>\s?/, ''));
+      i--;
+      blocks.push(`<blockquote><p>${inline(quote.join('\n'))}</p></blockquote>`);
+    } else {
+      const item = line.match(/^ {0,3}([-+*]|\d+[.)])\s+(.*)$/);
+      if (item) {
+        flushParagraph();
+        const type = /^\d/.test(item[1]) ? 'ol' : 'ul';
+        const items = [`<li>${inline(item[2])}</li>`];
+        while (i + 1 < lines.length) {
+          const next = lines[i + 1].match(/^ {0,3}([-+*]|\d+[.)])\s+(.*)$/);
+          if (!next || (/^\d/.test(next[1]) ? 'ol' : 'ul') !== type) break;
+          i++;
+          items.push(`<li>${inline(next[2])}</li>`);
+        }
+        blocks.push(`<${type}>${items.join('')}</${type}>`);
+      } else {
+        paragraph.push(line);
+      }
+    }
+  }
+  flushParagraph();
+  return blocks.join('');
+};
+const noteToMarkdown = (root) => {
+  const inline = (node) => {
+    if (node.nodeType === Node.TEXT_NODE) return node.nodeValue;
+    if (node.nodeType !== Node.ELEMENT_NODE) return '';
+    const tag = node.tagName.toLowerCase(), content = [...node.childNodes].map(inline).join('');
+    if (tag === 'br') return '\n';
+    if (tag === 'strong' || tag === 'b') return `**${content}**`;
+    if (tag === 'em' || tag === 'i') return `*${content}*`;
+    if (tag === 'del' || tag === 's') return `~~${content}~~`;
+    if (tag === 'code') return `\`${node.textContent}\``;
+    if (tag === 'a') {
+      const href = node.getAttribute('href') || '';
+      return /^https?:\/\/|^mailto:/i.test(href) ? `[${content}](${href})` : content;
+    }
+    return content;
+  };
+  const blocks = [...root.childNodes].map((node) => {
+    if (node.nodeType === Node.TEXT_NODE) return node.nodeValue.trim() ? node.nodeValue : '';
+    if (node.nodeType !== Node.ELEMENT_NODE) return '';
+    const tag = node.tagName.toLowerCase();
+    if (/^h[1-6]$/.test(tag)) return `${'#'.repeat(Number(tag[1]))} ${inline(node).trim()}`;
+    if (tag === 'pre') return `\`\`\`\n${node.textContent.replace(/\n$/, '')}\n\`\`\``;
+    if (tag === 'blockquote') return inline(node).trim().split('\n').map((line) => `> ${line}`).join('\n');
+    if (tag === 'ul' || tag === 'ol') return [...node.children].filter((item) => item.tagName.toLowerCase() === 'li')
+      .map((item, index) => `${tag === 'ul' ? '-' : `${index + 1}.`} ${inline(item).trim()}`).join('\n');
+    if (tag === 'hr') return '---';
+    if (tag === 'p' || tag === 'div') return inline(node).trim();
+    return inline(node);
+  }).filter(Boolean);
+  return blocks.join('\n\n');
+};
 const IC = {
   play: '<path d="M8 5.5v13l11-6.5z" fill="currentColor"/>',
   pause: '<rect x="6.5" y="5" width="4" height="14" rx="1" fill="currentColor"/><rect x="13.5" y="5" width="4" height="14" rx="1" fill="currentColor"/>',
@@ -17,6 +121,7 @@ const IC = {
   trash: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>',
   star: '<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9l-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z"/>',
   cc: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10.5 10a2 2 0 1 0 0 4M16.5 10a2 2 0 1 0 0 4"/>',
+  chevron: '<path d="m6 9 6 6 6-6"/>',
   share: '<path d="M12 15V4M8 8l4-4 4 4M5 14v5h14v-5"/>',
   replay: '<path d="M4 12a8 8 0 1 0 2.6-5.9M4 4v4h4"/>',
 };
@@ -62,7 +167,10 @@ const gsect = (title, items, n) => `<h2>${esc(title)}${n != null ? `<small>${n}<
 
 /* ---------- Ansichten ---------- */
 const stars = (r) => [1, 2, 3, 4, 5].map((n) => `<button class="star${n <= r ? ' on' : ''}" data-star="${n}" aria-label="${n} ${n === 1 ? 'Stern' : 'Sterne'}">${ic('star')}</button>`).join('');
-const mine = (sid, fid) => { const m = meta[sid + '/' + fid] || {}; return `<div class="mine" data-mk="${esc(sid)}/${esc(fid)}"><div class="stars" role="group" aria-label="Deine Bewertung">${stars(m.r || 0)}</div><label class="fld"><span>Deine Notizen</span><textarea id="note" rows="4" placeholder="Gedanken, Szenen, Zitate">${esc(m.n || '')}</textarea></label></div>`; };
+const mine = (sid, fid) => {
+  const m = meta[sid + '/' + fid] || {}, formatted = renderMarkdown(m.n);
+  return `<div class="mine" data-mk="${esc(sid)}/${esc(fid)}"><div class="stars" role="group" aria-label="Deine Bewertung">${stars(m.r || 0)}</div><div class="note-box"><div class="note-toolbar" role="toolbar" aria-label="Notizen formatieren"><button type="button" data-note-command="bold" aria-label="Fett" title="Fett (Strg+B)"><b>B</b></button><button type="button" data-note-command="italic" aria-label="Kursiv" title="Kursiv (Strg+I)"><i>I</i></button><button type="button" data-note-command="heading" aria-label="Überschrift" title="Überschrift">H</button><button type="button" data-note-command="list" aria-label="Liste" title="Liste">• Liste</button><button type="button" data-note-command="quote" aria-label="Zitat" title="Zitat">❞</button><button type="button" data-note-command="code" aria-label="Code" title="Code">&lt;/&gt;</button></div><div id="note" class="note-edit" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Deine Notizen in Markdown" data-placeholder="Gedanken, Szenen, Zitate">${formatted}</div></div><small class="note-help">Deine Notizen</small></div>`;
+};
 const newBar = () => NEW.map((g, i) => `<div class="bar"><span><b>${g.files.length} neue ${g.files.length === 1 ? 'Datei' : 'Dateien'}</b> in ${g.dir ? '„' + esc(g.dir) + '“' : 'deinem Medienordner'} gefunden</span><span><button class="btn sm pri" data-newgrp="${i}">Hinzufügen</button> <button class="btn sm ghost" data-ign="${i}">Ignorieren</button></span></div>`).join('');
 const heroFilm = (f, s) => {
   const p = resumable(f), k = `${esc(s.id)}|${esc(f.id)}`;
@@ -89,7 +197,9 @@ const vFilm = (sid, fid) => {
   <h1>${esc(f.titel)}</h1><dl>${facts}</dl><p class="desc">${esc(f.beschreibung || '')}</p>
   <div class="acts">${!f.vorhanden ? `<button class="btn pri" disabled>${ic('play')}Abspielen</button>` : p
     ? `<button class="btn pri" data-play="${k}|resume">${ic('play')}Fortsetzen bei ${fmt(p.t)}</button><button class="btn" data-play="${k}|start">${ic('replay')}Von vorn</button>`
-    : `<button class="btn pri" data-play="${k}|start">${ic('play')}Abspielen</button>`}${f.vorhanden && HAS_WHISPER ? `<button class="btn" data-act="gensubs" data-k="${k}">${ic('cc')}Untertitel erzeugen</button>` : ''}</div>${mine(sid, fid)}
+    : `<button class="btn pri" data-play="${k}|start">${ic('play')}Abspielen</button>`}${f.vorhanden && f.untertitelVorhanden
+      ? `<div class="subtitle-actions"><span class="subtitle-available">${ic('cc')}Untertitel verfügbar</span>${HAS_WHISPER ? `<details class="subtitle-menu"><summary class="subtitle-chevron" aria-label="Untertitel neu erzeugen" title="Untertiteloptionen">${ic('chevron')}</summary><div class="subtitle-menu-content"><button class="btn" data-act="gensubs" data-k="${k}">${ic('replay')}Untertitel neu erzeugen</button></div></details>` : ''}</div>`
+      : f.vorhanden && HAS_WHISPER ? `<button class="btn" data-act="gensubs" data-k="${k}">${ic('cc')}Untertitel erzeugen</button>` : ''}</div>${mine(sid, fid)}
   ${f.vorhanden ? '' : `<p class="warn">Die Datei fehlt. Erwartet wird <code>${esc(f.erwartet)}</code>. Lege den Film dort ab oder wähle in den Einstellungen einen anderen Medienordner.</p>`}</div></div>`;
 };
 const vAll = () => `<header class="head"><h1>Alle Filme</h1></header>` + (LIB.map((s) => {
@@ -122,7 +232,8 @@ function back() {
   if (!$('#player').hidden) { closePlayer(); return; }
   if (stack.length) { cur = stack.pop(); render(); }
 }
-function toast(t) { const e = $('#toast'); e.textContent = t; e.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => (e.hidden = true), 4500); }
+function toast(t, kind = '') { const e = $('#toast'); e.textContent = t; e.dataset.kind = kind; e.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => (e.hidden = true), 4500); }
+window.toast = toast;
 
 /* ---------- Player ---------- */
 const tv = document.createElement('video'); tv.muted = true; tv.preload = 'auto';
@@ -254,7 +365,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 /* ---------- Start ---------- */
-window.__fm = { lib: () => LIB, reload: async () => { LIB = await api.lib(); await checkNew(); render(); }, meta: () => meta, saveMeta, groups: () => NEW, ignore: ignoreNew };
+window.__fm = { lib: () => LIB, reload: async () => { LIB = await api.lib(); await checkNew(); render(); }, meta: () => meta, saveMeta, groups: () => NEW, ignore: ignoreNew, renderMarkdown, noteToMarkdown };
 const poll = async () => { if (await checkNew() && cur.v === 'home' && !document.querySelector('dialog[open]') && pl.hidden) render(); };
 setInterval(poll, 20000); addEventListener('focus', poll);
 window.__nav = (v, a, b) => { cur = { v: v === 'series' && !a ? 'list' : v, a, b }; render(); };
