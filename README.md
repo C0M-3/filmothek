@@ -7,6 +7,8 @@ Gebaut mit Electron, ohne Frontend-Framework und ohne Laufzeit-Abhängigkeiten.
 ## Funktionen
 
 - Reihen und Filme in horizontalen Reihen, Banner mit dem zuletzt angesehenen Film
+- Eigene breite Bannerbilder für Reihen und einzelne Filme, mit weichem Verlauf zum Hintergrund
+- Akzentfarbe auf Wunsch automatisch aus dem aktuellen Reihen- oder Filmbanner ableiten
 - Suche über Titel, Jahr, Besetzung, Reihen und eigene Schlagwörter (Taste `/`)
 - Eingebauter Player für MP4, M4V, WebM und OGV, andere Formate öffnen in mpv, VLC, Celluloid, Totem oder per `xdg-open`
 - Fortschritt merken, „Weiter ansehen“, Vorschaubild beim Fahren über die Zeitleiste
@@ -127,6 +129,8 @@ Eine Reihe ist eine JSON-Datei. Dateipfade sind relativ zum Medienordner. Eine V
   "beschreibung": "Ein bis zwei Sätze.",
   "farbe": "#6a5a8a",
   "cover": "meine-reihe/cover.jpg",
+  "banner": "meine-reihe/banner.jpg",
+  "bannerAccent": true,
   "gruppen": [
     {
       "titel": "Filme",
@@ -139,6 +143,7 @@ Eine Reihe ist eine JSON-Datei. Dateipfade sind relativ zum Medienordner. Eine V
           "beschreibung": "Worum geht es?",
           "datei": "meine-reihe/film-1.mkv",
           "poster": "meine-reihe/film-1.jpg",
+          "banner": "meine-reihe/film-1-banner.jpg",
           "farbe": "#6a5a8a"
         }
       ]
@@ -148,6 +153,7 @@ Eine Reihe ist eine JSON-Datei. Dateipfade sind relativ zum Medienordner. Eine V
 ```
 
 Dateien werden auch gefunden, wenn nur die Endung abweicht (`film.mkv` oder `film.mp4`). Fehlt ein Plakat, sucht die App ein Bild mit gleichem Namen neben dem Video (`.jpg`, `.jpeg`, `.png`, `.webp`).
+Banner sind optionale, breite Bilder im Medienordner. Das Reihenbanner erscheint in der Reihenansicht; ein Filmbanner ersetzt dort den oberen Bildbereich und hat Vorrang vor dem Reihenbanner. Mit `bannerAccent: true` wird die Akzentfarbe aus dem aktuell angezeigten Banner ermittelt; ohne Banner dient die Reihenfarbe als Fallback.
 
 ## Optionale Erweiterungen
 

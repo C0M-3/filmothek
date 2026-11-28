@@ -163,6 +163,42 @@
 
   /* ---------- Bausteine ---------- */
   const poster = (title, url, extra = '') => `<div class="poster"${url ? ` style="background-image:url('${url}')"` : ''}>${url ? '' : `<b>${esc(title)}</b>`}${extra}</div>`;
+  const bannerImage = (url) => url ? `<img class="hero-banner" src="${esc(url)}" alt="" aria-hidden="true">` : '';
+  const bannerTheme = (s, url) => `data-banner-accent="${s.bannerAccent ? 'true' : 'false'}" data-banner-src="${esc(url || '')}" data-accent-fallback="${esc(s.farbe)}"`;
+  let bannerAccentRequest = 0;
+  async function applyBannerAccent() {
+    const request = ++bannerAccentRequest, target = $('#view [data-banner-accent="true"]');
+    document.documentElement.style.removeProperty('--acc');
+    document.documentElement.style.removeProperty('--accH');
+    if (!target) return;
+    let color = target.dataset.accentFallback;
+    if (target.dataset.bannerSrc) {
+      try {
+        const image = new Image();
+        image.src = target.dataset.bannerSrc;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = 32; canvas.height = 18;
+        const context = canvas.getContext('2d', { willReadFrequently: true });
+        if (!context) throw new Error('Canvas ist nicht verfügbar.');
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+        let r = 0, g = 0, b = 0, count = 0;
+        for (let i = 0; i < pixels.length; i += 4) {
+          const red = pixels[i], green = pixels[i + 1], blue = pixels[i + 2];
+          const high = Math.max(red, green, blue), low = Math.min(red, green, blue);
+          if (pixels[i + 3] < 160 || high - low < 24 || high < 40 || low > 225) continue;
+          r += red; g += green; b += blue; count++;
+        }
+        if (count) color = `#${[r, g, b].map((value) => Math.round(value / count).toString(16).padStart(2, '0')).join('')}`;
+      } catch (error) {
+        console.warn('Akzentfarbe konnte nicht aus dem Banner gelesen werden:', error.message);
+      }
+    }
+    if (request !== bannerAccentRequest || !/^#[\da-f]{6}$/i.test(color || '')) return;
+    document.documentElement.style.setProperty('--acc', color);
+    document.documentElement.style.setProperty('--accH', `color-mix(in srgb, ${color} 82%, white)`);
+  }
   const card = (f, s) => {
     const p = resumable(f), pct = p ? p.t / p.d * 100 : 0;
     return `<button class="card${f.vorhanden ? '' : ' off'}" data-film="${esc(s.id)}|${esc(f.id)}" style="--c:${f.farbe || s.farbe}">
@@ -179,14 +215,19 @@
 
   /* ---------- Ansichten ---------- */
   const stars = (r) => [1, 2, 3, 4, 5].map((n) => `<button class="star${n <= r ? ' on' : ''}" data-star="${n}" aria-label="${n} ${n === 1 ? 'Stern' : 'Sterne'}">${ic('star')}</button>`).join('');
-  const mine = (sid, fid) => {
+  const mine = (sid, fid, watchlisted) => {
     const m = meta[filmKey(sid, fid)] || {}, formatted = renderMarkdown(m.n);
-    return `<div class="mine" data-mk="${esc(sid)}/${esc(fid)}"><div class="stars" role="group" aria-label="Deine Bewertung">${stars(m.r || 0)}</div><label class="fld"><span>Schlagwörter (durch Komma trennen)</span><input id="film-tags" maxlength="500" value="${esc((m.tags || []).join(', '))}" placeholder="z. B. Drama, Lieblingsfilm"></label><div class="fld"><span>Deine Notizen</span><div class="note-box"><div class="note-toolbar" role="toolbar" aria-label="Notizen formatieren"><button type="button" data-note-command="bold" aria-label="Fett" title="Fett (Strg+B)"><b>B</b></button><button type="button" data-note-command="italic" aria-label="Kursiv" title="Kursiv (Strg+I)"><i>I</i></button><button type="button" data-note-command="heading" aria-label="Überschrift" title="Überschrift">H</button><button type="button" data-note-command="list" aria-label="Liste" title="Liste">• Liste</button><button type="button" data-note-command="quote" aria-label="Zitat" title="Zitat">❞</button><button type="button" data-note-command="code" aria-label="Code" title="Code">&lt;/&gt;</button></div><div id="note" class="note-edit" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Deine Notizen in Markdown" data-placeholder="Gedanken, Szenen, Zitate">${formatted}</div></div></div></div>`;
+    return `<aside class="mine" data-mk="${esc(sid)}/${esc(fid)}" aria-label="Deine Filmdaten">
+      <div class="mine-head"><div><span class="personal-label">Deine Bewertung</span><div class="stars" role="group" aria-label="Deine Bewertung">${stars(m.r || 0)}</div></div>
+        <button class="btn sm${watchlisted ? ' watchlisted' : ''}" data-act="watchlist" data-k="${esc(sid)}|${esc(fid)}" aria-pressed="${watchlisted}">${ic(watchlisted ? 'x' : 'plus')}${watchlisted ? 'Auf Watchlist' : 'Watchlist'}</button></div>
+      <label class="fld"><span>Schlagwörter</span><input id="film-tags" maxlength="500" value="${esc((m.tags || []).join(', '))}" placeholder="z. B. Drama, Lieblingsfilm"></label>
+      <div class="fld"><span>Deine Notizen</span><div class="note-box"><div class="note-toolbar" role="toolbar" aria-label="Notizen formatieren"><button type="button" data-note-command="bold" aria-label="Fett" title="Fett (Strg+B)"><b>B</b></button><button type="button" data-note-command="italic" aria-label="Kursiv" title="Kursiv (Strg+I)"><i>I</i></button><button type="button" data-note-command="heading" aria-label="Überschrift" title="Überschrift">H</button><button type="button" data-note-command="list" aria-label="Liste" title="Liste">• Liste</button><button type="button" data-note-command="quote" aria-label="Zitat" title="Zitat">❞</button><button type="button" data-note-command="code" aria-label="Code" title="Code">&lt;/&gt;</button></div><div id="note" class="note-edit" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Deine Notizen in Markdown" data-placeholder="Gedanken, Szenen, Zitate">${formatted}</div></div></div>
+    </aside>`;
   };
   const newBar = () => NEW.map((g, i) => `<div class="bar"><span><b>${g.files.length} neue ${g.files.length === 1 ? 'Datei' : 'Dateien'}</b> in ${g.dir ? '„' + esc(g.dir) + '“' : 'deinem Medienordner'} gefunden</span><span><button class="btn sm pri" data-newgrp="${i}">Hinzufügen</button> <button class="btn sm ghost" data-ign="${i}">Ignorieren</button></span></div>`).join('');
   const heroFilm = (f, s) => {
-    const p = resumable(f), k = `${esc(s.id)}|${esc(f.id)}`;
-    return `<section class="hero" style="--c:${f.farbe || s.farbe}">${f.posterUrl ? `<div class="hbg" style="background-image:url('${f.posterUrl}')"></div>` : ''}<div class="hin pad"><div class="htx"><h1>${esc(f.titel)}</h1><p class="meta">${esc([f.jahr, s.titel].filter(Boolean).join(', '))}</p><p class="hd">${esc(f.beschreibung || '')}</p>
+    const p = resumable(f), k = `${esc(s.id)}|${esc(f.id)}`, banner = f.bannerUrl || s.bannerUrl;
+    return `<section class="hero${banner ? ' has-banner' : ''}" ${bannerTheme(s, banner)} style="--c:${f.farbe || s.farbe}">${banner ? bannerImage(banner) : f.posterUrl ? `<div class="hbg" style="background-image:url('${f.posterUrl}')"></div>` : ''}<div class="hin pad"><div class="htx"><h1>${esc(f.titel)}</h1><p class="meta">${esc([f.jahr, s.titel].filter(Boolean).join(', '))}</p><p class="hd">${esc(f.beschreibung || '')}</p>
   <div class="acts"><button class="btn pri lg" data-play="${k}|${p ? 'resume' : 'start'}">${ic('play')}${p ? 'Fortsetzen bei ' + fmt(p.t) : 'Jetzt ansehen'}</button><button class="btn ghost lg" data-film="${k}">Mehr Infos</button></div></div>${poster(f.titel, f.posterUrl)}</div></section><!--/hero-->`;
   };
   const vHome = () => {
@@ -198,22 +239,23 @@
   const vList = () => `<header class="head lh"><h1>Reihen</h1><button class="btn" data-act="import">Reihe importieren</button></header><div class="grid">${LIB.map(seriesCard).join('')}</div>`;
   const vSeries = (id) => {
     const s = LIB.find((x) => x.id === id); if (!s) return vHome();
-    return `<section class="hero short" style="--c:${s.farbe}"><div class="hin pad"><div class="htx"><h1>${esc(s.titel)}</h1>${s.untertitel ? `<p class="meta">${esc(s.untertitel)}</p>` : ''}${s.beschreibung ? `<p class="hd">${esc(s.beschreibung)}</p>` : ''}<div class="acts"><button class="btn ghost" data-act="edit" data-id="${esc(s.id)}">${ic('edit')}Reihe bearbeiten</button><button class="btn ghost" data-act="export" data-id="${esc(s.id)}">${ic('share')}Reihe teilen</button></div></div></div></section><!--/hero-->` +
+    return `<section class="hero short${s.bannerUrl ? ' has-banner' : ''}" ${bannerTheme(s, s.bannerUrl)} style="--c:${s.farbe}">${bannerImage(s.bannerUrl)}<div class="hin pad"><div class="htx"><h1>${esc(s.titel)}</h1>${s.untertitel ? `<p class="meta">${esc(s.untertitel)}</p>` : ''}${s.beschreibung ? `<p class="hd">${esc(s.beschreibung)}</p>` : ''}<div class="acts"><button class="btn ghost" data-act="edit" data-id="${esc(s.id)}">${ic('edit')}Reihe bearbeiten</button><button class="btn ghost" data-act="export" data-id="${esc(s.id)}">${ic('share')}Reihe teilen</button></div></div></div></section><!--/hero-->` +
       (s.gruppen || []).map((g) => sect(g.titel, (g.filme || []).map((f) => card(f, s)).join(''), (g.filme || []).length)).join('');
   };
   const vFilm = (sid, fid) => {
     const r = get(sid, fid); if (!r) return vHome(); const { f, s } = r, p = resumable(f), k = `${esc(sid)}|${esc(fid)}`;
-    const tags = filmTags(s, f), watchlisted = !!(meta[filmKey(sid, fid)] || {}).watchlist;
+    const banner = f.bannerUrl || s.bannerUrl;
+    const watchlisted = !!(meta[filmKey(sid, fid)] || {}).watchlist;
     const facts = [['Jahr', f.jahr], ['Besetzung', f.besetzung], ['Reihe', s.titel]].filter((x) => x[1]).map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('');
-    return `<div class="detail" style="--c:${f.farbe || s.farbe}">${poster(f.titel, f.posterUrl)}
-  <div><button class="crumb" data-series="${esc(sid)}">${ic('back').replace('<svg', '<svg style="width:14px;height:14px;vertical-align:-2px"')} ${esc(s.titel)}</button>
-  <h1>${esc(f.titel)}</h1><dl>${facts}</dl><p class="desc">${esc(f.beschreibung || '')}</p>${tags.length ? `<div class="tag-list" aria-label="Schlagwörter">${tags.map((tag) => `<span class="tag">${esc(tag)}</span>`).join('')}</div>` : ''}
+    return `${banner ? `<section class="hero film-banner has-banner" ${bannerTheme(s, banner)} style="--c:${f.farbe || s.farbe}">${bannerImage(banner)}</section><!--/hero-->` : ''}<div class="detail" ${bannerTheme(s, banner)} style="--c:${f.farbe || s.farbe}">${poster(f.titel, f.posterUrl)}
+  <div class="film-info"><button class="crumb" data-series="${esc(sid)}">${ic('back').replace('<svg', '<svg style="width:14px;height:14px;vertical-align:-2px"')} ${esc(s.titel)}</button>
+  <h1>${esc(f.titel)}</h1><dl>${facts}</dl><p class="desc">${esc(f.beschreibung || '')}</p>
   <div class="acts">${!f.vorhanden ? `<button class="btn pri" disabled>${ic('play')}Abspielen</button>` : p
         ? `<button class="btn pri" data-play="${k}|resume">${ic('play')}Fortsetzen bei ${fmt(p.t)}</button><button class="btn" data-play="${k}|start">${ic('replay')}Von vorn</button>`
         : `<button class="btn pri" data-play="${k}|start">${ic('play')}Abspielen</button>`}${f.vorhanden && f.untertitelVorhanden
           ? `<div class="subtitle-actions"><span class="subtitle-available">${ic('cc')}Untertitel verfügbar</span>${HAS_WHISPER ? `<details class="subtitle-menu"><summary class="subtitle-chevron" aria-label="Untertitel neu erzeugen" title="Untertiteloptionen">${ic('chevron')}</summary><div class="subtitle-menu-content"><button class="btn" data-act="gensubs" data-k="${k}">${ic('replay')}Untertitel neu erzeugen</button></div></details>` : ''}</div>`
-          : f.vorhanden && HAS_WHISPER ? `<button class="btn" data-act="gensubs" data-k="${k}">${ic('cc')}Untertitel erzeugen</button>` : ''}<button class="btn${watchlisted ? ' watchlisted' : ''}" data-act="watchlist" data-k="${k}" aria-pressed="${watchlisted}">${ic(watchlisted ? 'x' : 'plus')}${watchlisted ? 'Von Watchlist entfernen' : 'Zur Watchlist'}</button></div>${mine(sid, fid)}
-  ${f.vorhanden ? '' : `<p class="warn">Die Datei fehlt. Erwartet wird <code>${esc(f.erwartet)}</code>. Lege den Film dort ab oder wähle in den Einstellungen einen anderen Medienordner.</p>`}</div></div>`;
+          : f.vorhanden && HAS_WHISPER ? `<button class="btn" data-act="gensubs" data-k="${k}">${ic('cc')}Untertitel erzeugen</button>` : ''}</div>
+  ${f.vorhanden ? '' : `<p class="warn">Die Datei fehlt. Erwartet wird <code>${esc(f.erwartet)}</code>. Lege den Film dort ab oder wähle in den Einstellungen einen anderen Medienordner.</p>`}</div>${mine(sid, fid, watchlisted)}</div>`;
   };
   const vWatchlist = () => {
     const films = all().filter(({ s, f }) => (meta[filmKey(s.id, f.id)] || {}).watchlist);
@@ -256,6 +298,7 @@
     const body = v === 'series' ? vSeries(cur.a) : v === 'film' ? vFilm(cur.a, cur.b) : v === 'all' ? vAll() : v === 'list' ? vList() : v === 'watchlist' ? vWatchlist() : v === 'mediathek' ? vMediathek() : v === 'search' ? vSearch(cur.a) : vHome();
     const hi = body.indexOf('<!--/hero-->'), hero = hi < 0 ? '' : body.slice(0, hi), rest = hi < 0 ? body : body.slice(hi + 12);
     $('#view').innerHTML = hero + `<div class="pad body">${rest}</div>`;
+    applyBannerAccent();
     $('#view').scrollTop = 0;
     const on = v === 'series' || v === 'film' ? 'list' : v;
     document.querySelectorAll('#top nav button').forEach((b) => b.classList.toggle('on', b.dataset.n === on));
@@ -511,6 +554,7 @@
     if (e.key === 'F11') { api.fullscreen(); return; }
     if ($('#editor').open || $('#mediathek-dialog').open) return;
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && document.activeElement !== $('#q')) { if (e.key === 'Escape') document.activeElement.blur(); return; }
+    if (e.key === 'Backspace' && document.activeElement.isContentEditable) return;
     const inInput = document.activeElement === $('#q');
     if (e.key === 'Escape') { if ($('#panel').open) return; if (inInput) { $('#q').value = ''; $('#q').blur(); } back(); return; }
     if (e.key === 'Backspace' && !inInput) { back(); return; }

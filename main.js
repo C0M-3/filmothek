@@ -69,12 +69,14 @@ function loadLib() {
   for (const s of lib) {
     s.farbe = s.farbe || '#4a5d73'; s.modus = s.modus || 'dust';
     s.coverUrl = findImage(s.cover, null);
+    s.bannerUrl = findImage(s.banner, null);
     for (const g of s.gruppen || []) for (const f of g.filme || []) {
       const p = findFile(f.datei);
       f.vorhanden = !!p; f.url = p ? pathToFileURL(p).href : null; f.pfad = p;
       f.untertitelVorhanden = !!findSubtitle(p);
       f.erwartet = path.join(cfg.mediaRoot, f.datei || '');
       f.posterUrl = findImage(f.poster, p);
+      f.bannerUrl = findImage(f.banner, null);
     }
   }
   return lib;
@@ -372,8 +374,8 @@ const unsafe = (p) => p && (path.isAbsolute(p) || p.split(/[\\/]/).includes('..'
 const rel = (p) => (unsafe(p) ? path.basename(p) : p);
 ipcMain.handle('exportSeries', async (_, id) => {
   const s = loadLib().find((x) => x.id === id); if (!s) return false;
-  const o = { filmothek: 1, id: s.id, reihenfolge: s.reihenfolge, titel: s.titel, untertitel: s.untertitel, beschreibung: s.beschreibung, farbe: s.farbe, modus: s.modus, cover: rel(s.cover),
-    gruppen: (s.gruppen || []).map((g) => ({ titel: g.titel, filme: (g.filme || []).map((f) => ({ id: f.id, titel: f.titel, jahr: f.jahr, besetzung: f.besetzung, beschreibung: f.beschreibung, datei: rel(f.datei), poster: rel(f.poster), farbe: f.farbe, modus: f.modus })) })) };
+  const o = { filmothek: 1, id: s.id, reihenfolge: s.reihenfolge, titel: s.titel, untertitel: s.untertitel, beschreibung: s.beschreibung, farbe: s.farbe, modus: s.modus, cover: rel(s.cover), banner: rel(s.banner), bannerAccent: !!s.bannerAccent,
+    gruppen: (s.gruppen || []).map((g) => ({ titel: g.titel, filme: (g.filme || []).map((f) => ({ id: f.id, titel: f.titel, jahr: f.jahr, besetzung: f.besetzung, beschreibung: f.beschreibung, datei: rel(f.datei), poster: rel(f.poster), banner: rel(f.banner), farbe: f.farbe, modus: f.modus })) })) };
   const r = await dialog.showSaveDialog(win, { defaultPath: s.id + '.reihe.json', filters: [{ name: 'Filmothek-Reihe', extensions: ['json'] }] });
   if (r.canceled) return false; fs.writeFileSync(r.filePath, JSON.stringify(o, null, 2)); return true;
 });
@@ -382,8 +384,8 @@ ipcMain.handle('importSeries', async () => {
   if (r.canceled) return null;
   try {
     const s = JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8')); if (!s.id || !s.titel || !Array.isArray(s.gruppen)) throw 0;
-    s.id = safeId(s.id); s.cover = rel(s.cover);
-    for (const g of s.gruppen) for (const f of g.filme || []) { f.datei = rel(f.datei); f.poster = rel(f.poster); }
+    s.id = safeId(s.id); s.cover = rel(s.cover); s.banner = rel(s.banner);
+    for (const g of s.gruppen) for (const f of g.filme || []) { f.datei = rel(f.datei); f.poster = rel(f.poster); f.banner = rel(f.banner); }
     fs.mkdirSync(userSeriesDir(), { recursive: true }); fs.writeFileSync(path.join(userSeriesDir(), s.id + '.json'), JSON.stringify(s, null, 2)); return s.id;
   } catch { return { error: true }; }
 });

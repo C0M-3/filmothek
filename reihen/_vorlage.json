@@ -7,6 +7,8 @@
   "farbe": "#6a5a8a",
   "modus": "fog",
   "cover": "meine-reihe/cover.jpg",
+  "banner": "meine-reihe/banner.jpg",
+  "bannerAccent": true,
   "gruppen": [
     {
       "titel": "Filme",
@@ -14,6 +16,7 @@
         { "id": "film-1", "titel": "Titel", "jahr": "2000", "besetzung": "Name, Name",
           "beschreibung": "Worum geht es?",
           "datei": "meine-reihe/film-1.mkv", "poster": "meine-reihe/film-1.jpg",
+          "banner": "meine-reihe/film-1-banner.jpg",
           "farbe": "#6a5a8a", "modus": "dust" }
       ]
     }
