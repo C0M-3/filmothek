@@ -57,6 +57,17 @@ Der NSIS-Installer für 64-Bit-Windows wird unter `dist/Filmothek-<Version>.exe`
 
 Der Windows-Build ist experimentell und nicht vollständig plattformangepasst. Insbesondere die Erkennung und Verwendung externer Player sowie die Whisper-Untertitelerzeugung verwenden derzeit Linux-spezifische Funktionen und sind unter Windows möglicherweise nicht verfügbar.
 
+## GitHub-Release veröffentlichen
+
+Wenn ein Versions-Tag im Format `v*` gepusht wird, baut GitHub Actions die Linux-AppImage- und Windows-NSIS-Version und hängt beide Dateien automatisch an ein GitHub-Release an:
+
+```bash
+git tag -a v0.4.1 -m "Release v0.4.1"
+git push origin v0.4.1
+```
+
+Der Workflow muss bereits im Commit des Tags enthalten sein. Der Build- und Veröffentlichungsstatus ist im Tab „Actions“ des GitHub-Repositories sichtbar.
+
 ## Projektstruktur
 
 ```
