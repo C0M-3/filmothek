@@ -21,6 +21,23 @@ Gebaut mit Electron, ohne Frontend-Framework und ohne Laufzeit-Abhängigkeiten.
 - Untertitel aus der Tonspur erzeugen mit Whisper (optional)
 - Bedienung per Tastatur: Pfeile, `Enter`, `Esc`, `Backspace`, `F11`/`F` für Vollbild
 
+## Screenshots
+
+<p align="center">
+  <img src="screenshots/filmothek-home.png" alt="Startseite mit Filmreihen" width="49%">
+  <img src="screenshots/filmothek-series.png" alt="Ansicht einer Filmreihe" width="49%">
+</p>
+<p align="center">
+  <img src="screenshots/filmothek-film.png" alt="Filmdetails mit Watchlist und Markdown-Notizen" width="49%">
+  <img src="screenshots/filmothek-all.png" alt="Übersicht aller Filme" width="49%">
+</p>
+<p align="center">
+  <img src="screenshots/filmothek-mediathek.png" alt="MediathekViewWeb-Suche" width="49%">
+  <img src="screenshots/filmothek-player.png" alt="Eingebauter Videoplayer" width="49%">
+</p>
+
+Die Ansichten verwenden die mitgelieferten Beispieldaten; der Player zeigt ein synthetisches Testvideo. Filmdateien sind nicht im Repository enthalten.
+
 ## Entwicklung
 
 Voraussetzung: Node.js 22.12 oder neuer.
@@ -151,6 +168,10 @@ Ist Whisper vorhanden, erscheint auf der Filmseite „Untertitel erzeugen“. W�
 
 Mit `FILMOTHEK_SHOT=/pfad/prefix npm start` speichert die App nacheinander Screenshots von Start, Reihe, Film, Alle Filme, Mediathek und Player und beendet sich danach. Gedacht für schnelle visuelle Tests.
 
-## Lizenz
+## KI-Hinweis und Rechte
 
-Noch nicht festgelegt. Vor dem Veröffentlichen eine `LICENSE`-Datei ergänzen und `author` in der `package.json` anpassen.
+Filmothek wurde größtenteils mit Unterstützung generativer KI im „Vibe-Coding“-Stil entwickelt. Der Code wurde nicht vollständig manuell auf Korrektheit, Sicherheit oder mögliche Rechte Dritter geprüft. Fehler und unbeabsichtigte Ähnlichkeiten mit fremden Werken können nicht ausgeschlossen werden. Vor produktivem Einsatz oder Weiterverbreitung sollte der Code und alle enthaltenen Inhalte eigenständig geprüft werden.
+
+Dieses Projekt wird derzeit **ohne Open-Source-Lizenz** veröffentlicht. Es wird keine allgemeine Erlaubnis zur Nutzung, Vervielfältigung, Veränderung oder Weiterverbreitung des Projektcodes erteilt. Das Fehlen einer Lizenz ist kein Schutz vor möglichen Ansprüchen Dritter und ändert nichts an deren Rechten. Electron, Build-Werkzeuge, externe Dienste und sonstige Drittbestandteile unterliegen ihren jeweils eigenen Lizenzen und Nutzungsbedingungen.
+
+Autor: `C0M-3`. Dieser Hinweis ist keine Rechtsberatung, Garantie oder Haftungsfreistellung.

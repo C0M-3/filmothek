@@ -3,7 +3,8 @@
   "productName": "Filmothek",
   "version": "0.4.0",
   "description": "Persönliche Filmothek mit Reihen – Desktop-App für Linux",
-  "author": "Du",
+  "author": "C0M-3",
+  "license": "UNLICENSED",
   "private": true,
   "main": "main.js",
   "scripts": {
